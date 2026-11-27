@@ -1,0 +1,63 @@
+{
+  "name": "gsa-website-contact contact-link discovery & scoring",
+  "evidence": "proven",
+  "source_binary": "logic/unpacked/WebContact_unpacked_oep.exe",
+  "sha256": "1ed16a54164bc5156671b5c808aefe14a00a4b5fbb62d4def167476a0448ac49",
+  "closes_unknown": "U2",
+  "table_loader": {
+    "function": "FUN_007b5060",
+    "va": "0x7b5060",
+    "decomp": "logic/decomp/contact_discovery_2_007b5060.c",
+    "note": "seeds ctx[+8] with the literal sentinel ' ' then merges <file>\\projects\\<name>.prj override knobs (@0x7b53d8 url / @0x7b5424 anchor): each 'flag:token' line with flag=='1' is '|'-joined into ctx. FUN_0072d3a0 then appends the shipped default.dat list.",
+    "override_keys": {"url": "0x7b53d8", "anchor": "0x7b5424"},
+    "sentinel": "literal ' ' (space) prepended so a match always counts at least 1"
+  },
+  "default_table_merge": {
+    "function": "FUN_0072d3a0",
+    "va": "0x72d3a0",
+    "note": "parses default.dat; '[ident contact url]' -> obj+0x570 list, '[ident contact anchor]' -> obj+0x574 list; shipped counts url=112, anchor=240",
+    "shipped_counts": {"contact url": 112, "contact anchor": 240}
+  },
+  "asset_filter": {
+    "function": "FUN_007b25f0",
+    "va": "0x7b25f0",
+    "asm": "logic/asm/asm_007b25f0.txt",
+    "note": "lowercases+filters a candidate URL; returns true (keep) unless it matches a binary/asset extension",
+    "blog_permalink_regex": "*/[12][0-9][0-9][0-9]/[01][0-9]/[0123][0-9]/*",
+    "regex_function": "FUN_0058aa68 (glob/regex match)",
+    "blocked_extensions": ["png", "js", "gif", "jpg", "jpeg", "css", "webm", "mpeg", "mv4", "mp3", "mpg", "pdf"],
+    "other_drops": "URL length < 2 or last char == '/' (length==1 or ends '/' -> drop)"
+  },
+  "scorer": {
+    "function": "FUN_007a9304",
+    "callers": ["FUN_007b2834"],
+    "note": "counts how many ident url / ident anchor patterns the candidate hits; glob compare via FUN_0058aa68",
+    "trailing_slash_bonus": "+1 when candidate URL ends with '/'"
+  },
+  "dedup": {
+    "function": "FUN_007b257c",
+    "va": "0x7b257c",
+    "asm": "logic/asm/asm_007b257c.txt",
+    "note": "binary search over the sorted candidate list (compare FUN_0041a6b0) to test membership before insert; a duplicate match returns its slot so the existing item's score [+0xc] is max()'d instead of re-added"
+  },
+  "crawl_driver": {
+    "function": "FUN_007b2834",
+    "va": "0x7b2834",
+    "decomp": "logic/decomp/contact_discovery_007b2834.c",
+    "recursive": true,
+    "note": "seed list -> (asset-filter OR always-keep when empty OR thunk_FUN_00424510()>0) -> score every candidate -> keep score>0 -> re-run on the surviving links' sub-links (depth-first, param_1 increments) until sub-link count field limit (@[..+0x44][+0x24]) reached",
+    "node_fields": {"+0": "url", "+0xc": "score", "+0x10": "depth / source param_1", "+0x14": "seeded proxy rng (FUN_00404df4)"}
+  },
+  "tie_break_helper": {
+    "function": "FUN_007b3194",
+    "va": "0x7b3194",
+    "asm": "logic/asm/asm_007b3194.txt",
+    "note": "compares two URLs; equal -> true. Special-cases '.blogspot.' hosts: strips the blogspot prefix and tests substring containment so different blogspot subdomains of the same blog count as equal (dedup across blogspot mirrors)."
+  },
+  "url_normaliser": {
+    "function": "FUN_0077e46c",
+    "va": "0x77e46c",
+    "handles": ["#frag", "?query splice", "data: (kept verbatim)", "back-slash escape \\\" / \\'", "// protocol-relative -> prefix base scheme or http:", "www. -> http://", "mailto: (kept)", "../ resolution", "/../ and trailing '/' joins", "&amp; unescape"],
+    "note": "absolutises relative links against the page base before scoring"
+  }
+}

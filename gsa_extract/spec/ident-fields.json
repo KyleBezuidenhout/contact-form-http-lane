@@ -1,0 +1,204 @@
+{
+ "fields": [
+  {
+   "label": "contact url",
+   "type": "",
+   "source": "",
+   "value": "",
+   "pattern_count": 112,
+   "offset": "0x662b0e",
+   "evidence": "proven"
+  },
+  {
+   "label": "contact anchor",
+   "type": "",
+   "source": "",
+   "value": "",
+   "pattern_count": 240,
+   "offset": "0x662f9a",
+   "evidence": "proven"
+  },
+  {
+   "label": "Empty",
+   "type": "All",
+   "source": "Self-defined",
+   "value": "",
+   "pattern_count": 20,
+   "offset": "0x663e3f",
+   "evidence": "proven"
+  },
+  {
+   "label": "first name",
+   "type": "Text",
+   "source": "Random First Name",
+   "value": "",
+   "pattern_count": 86,
+   "offset": "0x664003",
+   "evidence": "proven"
+  },
+  {
+   "label": "last name",
+   "type": "Text",
+   "source": "Random Last Name",
+   "value": "",
+   "pattern_count": 87,
+   "offset": "0x66452c",
+   "evidence": "proven"
+  },
+  {
+   "label": "Company",
+   "type": "Text",
+   "source": "Random Name",
+   "value": "",
+   "pattern_count": 4,
+   "offset": "0x664aa2",
+   "evidence": "proven"
+  },
+  {
+   "label": "Title",
+   "type": "All",
+   "source": "Self-defined",
+   "value": "{Mr.|Mrs.|Miss|Ms|Dr.|Prof.|Dr. Prof.|Sir|Madem}",
+   "pattern_count": 3,
+   "offset": "0x664af4",
+   "evidence": "proven"
+  },
+  {
+   "label": "email",
+   "type": "Text",
+   "source": "Random E-Mail",
+   "value": "",
+   "pattern_count": 66,
+   "offset": "0x664b5f",
+   "evidence": "proven"
+  },
+  {
+   "label": "phone",
+   "type": "Text",
+   "source": "Random Phone",
+   "value": "",
+   "pattern_count": 66,
+   "offset": "0x664fc7",
+   "evidence": "proven"
+  },
+  {
+   "label": "fax",
+   "type": "Text",
+   "source": "Random Phone",
+   "value": "",
+   "pattern_count": 1,
+   "offset": "0x665301",
+   "evidence": "proven"
+  },
+  {
+   "label": "Website",
+   "type": "Text",
+   "source": "Self-defined",
+   "value": "",
+   "pattern_count": 6,
+   "offset": "0x665329",
+   "evidence": "proven"
+  },
+  {
+   "label": "street",
+   "type": "Text",
+   "source": "Random Street",
+   "value": "",
+   "pattern_count": 81,
+   "offset": "0x6653a6",
+   "evidence": "proven"
+  },
+  {
+   "label": "city",
+   "type": "Text",
+   "source": "Random City",
+   "value": "",
+   "pattern_count": 103,
+   "offset": "0x665710",
+   "evidence": "proven"
+  },
+  {
+   "label": "zip",
+   "type": "Text",
+   "source": "Random PostalCode",
+   "value": "",
+   "pattern_count": 44,
+   "offset": "0x665b1f",
+   "evidence": "proven"
+  },
+  {
+   "label": "county",
+   "type": "Text",
+   "source": "Self-defined",
+   "value": "",
+   "pattern_count": 78,
+   "offset": "0x665d93",
+   "evidence": "proven"
+  },
+  {
+   "label": "state",
+   "type": "Text",
+   "source": "Random State",
+   "value": "",
+   "pattern_count": 2,
+   "offset": "0x666155",
+   "evidence": "proven"
+  },
+  {
+   "label": "country",
+   "type": "Text",
+   "source": "Random Country",
+   "value": "",
+   "pattern_count": 74,
+   "offset": "0x66618c",
+   "evidence": "proven"
+  },
+  {
+   "label": "subject",
+   "type": "Text",
+   "source": "Self-defined",
+   "value": "{Hello|Hi|Dear|To the} %domain% {Owner|Webmaster|Admin|Administrator}{.|!}",
+   "pattern_count": 214,
+   "offset": "0x6664a6",
+   "evidence": "proven"
+  },
+  {
+   "label": "message",
+   "type": "Memo",
+   "source": "Self-defined",
+   "value": "",
+   "pattern_count": 81,
+   "offset": "0x666f42",
+   "evidence": "proven"
+  },
+  {
+   "label": "Newsletter",
+   "type": "CheckBox",
+   "source": "Self-defined",
+   "value": "0",
+   "pattern_count": 2,
+   "offset": "0x667388",
+   "evidence": "proven"
+  },
+  {
+   "label": "name",
+   "type": "Text",
+   "source": "Self-defined",
+   "value": "%first name% %last name%",
+   "pattern_count": 77,
+   "offset": "0x6673d2",
+   "evidence": "proven"
+  },
+  {
+   "label": "%textcaptcha%",
+   "type": "Text",
+   "source": "Self-defined",
+   "value": "%textcaptcha%",
+   "pattern_count": 594611,
+   "offset": "0x6676aa",
+   "evidence": "proven"
+  }
+ ],
+ "note": "[ident label|type|source|value] shipped table; patterns in ident/patterns.txt",
+ "evidence": "proven"
+}

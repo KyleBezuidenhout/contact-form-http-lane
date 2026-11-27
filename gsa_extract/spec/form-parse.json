@@ -1,0 +1,82 @@
+{
+  "name": "gsa-website-contact form parse & field precedence",
+  "evidence": "proven",
+  "source_binary": "logic/unpacked/WebContact_unpacked_oep.exe",
+  "sha256": "1ed16a54164bc5156671b5c808aefe14a00a4b5fbb62d4def167476a0448ac49",
+  "closes_unknown": "U1",
+  "parser": {
+    "function": "FUN_007aaf74",
+    "va": "0x7aaf74",
+    "size": 2483,
+    "asm": "logic/asm/asm_007aaf74.txt",
+    "decomp": "logic/decomp/form_parse_and_captcha_fields_007aaf74.c",
+    "signature": "EAX=obj, [stack]=html, form; per-input split via FUN_006030d0 (=> name,id,type,flags)",
+    "algorithm": [
+      "for each <form> in document (list at obj+0x14):",
+      "  for each input in form (list at form+0x1c):",
+      "    if input hidden flag [+0x1e]==0 -> form flagged as having hidden inputs",
+      "    split raw input into (name,id,type,value) fields",
+      "    run FUN_007a9ba0(input, ident-tables) -> per-input match score",
+      "    local_7c += 1 when the input name/id matches any [ident] pattern (matched-field count)",
+      "    local_6c += 1 when the match is an exact name/id token hit",
+      "  winner selection: keep form when (noSubmitCondition) and (local_7c higher) or tie-break (local_6c higher)"
+    ],
+    "winner_rule": {
+      "primary_key": "matched_field_count (local_7c)",
+      "tiebreak_key": "exact_name_or_id_hits (local_6c)",
+      "require": "score > 0",
+      "tie_kept": "first form wins (section order)",
+      "state_slots": {"local_74": "best score so far", "local_70": "best tiebreak so far", "local_78": "winning form index", "local_30": "current form index"},
+      "reject_forms": "forms with a submit-less/checkbox disqualifier (local_60/local_68) are skipped"
+    },
+    "on_no_winner": {
+      "fields_found": "obj+0xc = 0",
+      "clear": "FUN_00603348 clears the form",
+      "mask": "if obj+0x18 mask == 0 and html contains '</textarea>' (FUN_005938b0>0) -> obj.mask=4 (no contact form)"
+    },
+    "emits": ["obj.fieldsFound (obj+0xc)", "obj.hasMemo", "obj.hasSubmit", "obj.typeMask (obj+0x18)"]
+  },
+  "fill": {
+    "functions": ["FUN_007a9ba0", "FUN_007aaa30", "FUN_007a9364"],
+    "asm": ["logic/asm/asm_007a9ba0.txt", "logic/asm/asm_007aaa30.txt", "logic/asm/asm_007a9364.txt"],
+    "note": "FUN_007a9ba0 resolves the value for one input by type; special-cases label 'name' with value '%first name% %last name%' -> fills first+last joined by space, else generic type dispatch.",
+    "special_name_case": {"label": "name", "geo": "0xb", "value": "%first name% %last name%", "action": "generate first name + ' ' + last name"},
+    "generic_dispatch": "FUN_007a9364 low-level assignment by input-type enum (see input_type_enum); types 0xa..0xc -> date/number/{a|b} choice"
+  },
+  "input_type_enum": {
+    "function": "FUN_0072b410",
+    "va": "0x72b410",
+    "map": {"Text": 1, "Memo": 2, "TextArea": 2, "RadioBox": 4, "CheckBox": 8, "File": 16, "ComboBox": 32, "default": 255},
+    "ident_header_n1_observed": {"1": "Text", "2": "Memo", "8": "CheckBox", "255": "All"}
+  },
+  "geo_source_enum": {
+    "function": "FUN_0072b72c",
+    "va": "0x72b72c",
+    "map": {"Random E-Mail": 1, "Random Name": 2, "Random First Name": 3, "Random Last Name": 4, "Random Street": 5, "Random City": 6, "Random PostalCode": 7, "Random State": 8, "Random Country": 9, "Random Phone": 10, "Random County": 12, "Self-defined": 11},
+    "default": 11
+  },
+  "captcha_field_names": {
+    "function": "FUN_007aaf74 (markers @0x7ab98c-0x7aba10) + FUN_007a6518/FUN_007a9ba0",
+    "names": ["recaptcha_challenge_field", "recaptcha_response_field", "g-recaptcha-response", "h-captcha-response", "_wpcf7_recaptcha_response", "%captcha% ", "%textcaptcha% "],
+    "wforms_captcha": ["var id = '<id>'", "name=\"<id>[id]\" value=\"\"", "sid="],
+    "scorer": "FUN_007a9ba0 (captcha marker scorer)"
+  },
+  "text_captcha_solver": {
+    "function": "FUN_0074b70c",
+    "va": "0x74b70c",
+    "note": "normalises question (o/O->0, strips 'question:', punctuation) then looks up the %textcaptcha% table via FUN_00596244 (594,611 entries)"
+  },
+  "name_label_dictionary": {
+    "function": "FUN_007a6518",
+    "va": "0x7a6518",
+    "asm": "logic/asm/asm_007a6518.txt",
+    "str_va": "0x7a6534",
+    "literal": "Adi|Aha|Ainm|Anarana|Dzina|emër|Enw|Ime|Ingoa|Isem|isim|Ism|izena|Jeneng|Jina|Lebitso|Magaca|naam|Nafn|Nama|Name|nami|namn|Navn|Nazwa|Ngalan|Nimi|Nom|Nombre|Nome|Non|Nosaukums|Nume|název|názov|Név|Oruko|Pangalan|prénom|Sunan|Tên|vardas",
+    "note": "44-language 'name' word list; used to recognise name fields by label"
+  },
+  "html_vocabulary": {
+    "va": "0x2026f0-0x202c70",
+    "attrs": ["method", "action", "action-xhr", "enctype", "multipart/form-data", "text/plain", "class", "value", "checked", "accept", "pattern", "submit", "maxlengh", "color", "number", "range", "hidden", "email", "password", "search", "datetime", "month", "placeholder", "onblur", "title", "multiple", "disabled", "selected"],
+    "hooks": ["gsa-hide", "gform-field-label", "wixui-text-box__input", "honeypot"]
+  }
+}

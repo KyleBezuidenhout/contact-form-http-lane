@@ -1,0 +1,87 @@
+{
+  "name": "gsa-website-contact http wire layer (headers, encoding, redirects, proxy)",
+  "evidence": "proven",
+  "source_binary": "logic/unpacked/WebContact_unpacked_oep.exe",
+  "sha256": "1ed16a54164bc5156671b5c808aefe14a00a4b5fbb62d4def167476a0448ac49",
+  "note": "The app ships its own HTTP client + OpenSSL 3.2 (no browser). Every header LITERAL below is proven at the cited VA in the unpacked image. Header ORDER and the exact assembly sequence live in UI/event code, so order here is INFERRED; the differential harness (mitmproxy) confirms order/casing against the live app.",
+  "va_convention": "VAs are image-relative @ base 0x400000; logic/unpacked_strings_ascii.txt offsets equal VA-0x400000.",
+  "default_user_agent": {
+    "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+    "va": "0x1fe824",
+    "evidence": "proven",
+    "note": "appears many times; also the proxy-validator UA in spec/proxy-timing.json"
+  },
+  "default_headers": [
+    {"name": "Accept", "value": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7", "str_va": "0x37afe0", "evidence": "proven"},
+    {"name": "Accept-Language", "value": "en-US,en;q=0.9", "str_va": "0x37b090", "evidence": "proven"},
+    {"name": "Accept-Encoding", "value": "gzip, deflate, br", "str_va": "0x37b0d0", "evidence": "proven"},
+    {"name": "Upgrade-Insecure-Requests", "value": "1", "str_va": "0x37b154", "evidence": "proven"},
+    {"name": "DNT", "value": "1", "str_va": "0x37b188", "evidence": "proven"}
+  ],
+  "accept_encoding_identity": {"value": "identity", "str_va": "0x37b0fc", "evidence": "proven", "note": "used when a body must be read raw"},
+  "referer_header": {"name": "Referer", "prefix": "Referer: ", "str_va": "0x37b1a8", "evidence": "proven"},
+  "origin_header": {"name": "Origin", "prefix": "Origin: ", "str_va": "0x37b1dc", "evidence": "proven"},
+  "host_header": {"name": "Host", "prefix": "Host: ", "str_va": "0x5ab3b0", "evidence": "proven"},
+  "http_version_literal": {"value": " HTTP/", "str_va": "0x5ab3fc", "evidence": "proven", "note": "request line tail; the client writes the protocol version itself"},
+  "connection": {
+    "keep_alive": {"value": "keep-alive", "str_va": "0x5ab2c8", "evidence": "proven"},
+    "close": {"value": "close", "str_va": "0x5ab2dc", "evidence": "proven"}
+  },
+  "content_types": {
+    "urlencoded": {"value": "application/x-www-form-urlencoded", "str_va": "0x37b3d8", "evidence": "proven"},
+    "json": {"value": "application/json", "str_va": "0x37b3bc", "evidence": "proven"},
+    "multipart": {"value": "multipart/form-data; boundary=", "str_va": "0x37b394", "evidence": "proven"},
+    "boundary_token": {"value": "%boundary%", "str_va": "0x37d890", "evidence": "proven"},
+    "boundary_charset": {"value": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", "str_va": "0x37d8a4", "evidence": "proven"}
+  },
+  "range": {"name": "Range", "prefix": "Range: bytes=", "str_va": "0x5ab294", "evidence": "proven"},
+  "expect_continue": {"name": "Expect", "value": "100-continue", "str_va": "0x5ab1f4", "evidence": "proven"},
+  "authorization": {
+    "scheme": {"value": "Basic ", "str_va": "0x5ab33c", "evidence": "proven"},
+    "header": {"name": "Authorization", "str_va": "0x5ab34c", "evidence": "proven"},
+    "proxy_header": {"name": "Proxy-Authorization", "str_va": "0x5ab364", "evidence": "proven", "note": "CONNECT proxy auth for authenticated upstream proxies"}
+  },
+  "cookies": {"name": "Cookie", "str_va": "0x5ab2f8", "evidence": "proven"},
+  "sec_fetch": {
+    "note": "vocabulary the app can emit; exact per-request selection is inferred",
+    "dest": ["empty", "document", ""],
+    "dest_literal": {"empty": "Sec-Fetch-Dest: empty", "str_va": "0x37b224", "document_hdr": "Sec-Fetch-Dest: document"},
+    "mode": ["same-origin", "no-cors", "navigate"],
+    "mode_literal": {"same_origin": "Sec-Fetch-Mode: same-origin", "no_cors": "Sec-Fetch-Mode: no-cors", "navigate": "Sec-Fetch-Mode: navigate"},
+    "site": ["same-origin", "same-site", "cross", ""],
+    "user": {"value": "Sec-Fetch-User: ?1", "str_va": "0x37b32c"},
+    "x_requested_with": {"name": "X-Requested-With", "str_va": "0x37b208"}
+  },
+  "client_hints": {
+    "note": "Chrome-style Sec-CH-UA hints built from the bundled UA; order inferred",
+    "brands_literal": {"value": "Sec-CH-UA: \"Google Chrome\";v=\"", "str_va": "0x1a8fb4"},
+    "chromium_literal": {"value": "\", \"Chromium\";v=\"", "str_va": "0x1a8fdc"},
+    "not_a_brand": {"value": "\", \"Not)A;Brand\";v=\"24\"", "str_va": "0x1a8ff8"},
+    "mobile": {"value": "Sec-CH-UA-Mobile: ?0", "str_va": "0x1a9018"},
+    "platform_win": {"value": "Sec-CH-UA-Platform: \"Windows\"", "str_va": "0x1a9038"},
+    "platform_linux": {"value": "Sec-CH-UA-Platform: \"Linux\"", "str_va": "0x1a9060"},
+    "platform_mac": {"value": "Sec-CH-UA-Platform: \"macOS\"", "str_va": "0x1a9084"}
+  },
+  "referrer_policies": {
+    "note": "proven vocabulary; which policy is used per request is inferred",
+    "values": ["no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"],
+    "str_va_range": "0x37b728-0x37b7e8",
+    "evidence": "proven"
+  },
+  "ip_literals": {"loopback": "127.0.0.1", "any": "0.0.0.0", "localhost": "localhost", "broadcast": "255.255.255.255", "cgnat_prefix": "192.168.", "str_va_range": "0x37c978-0x37c9d4", "evidence": "proven", "note": "used to classify a proxy host as local vs remote"},
+  "schemes": {"https": "https://", "http": "http://", "str_va_range": "0x37b640-0x37b654", "evidence": "proven", "note": "socks4 literal present at 0x5ab42c"},
+  "redirect_policy": {
+    "evidence": "inferred",
+    "note": "app keys on config 'follow redirect'; status vocabulary proves 3xx handling exists but hop count/timeout is UI-code, confirm via harness",
+    "follow_redirect_key": "follow redirect"
+  },
+  "proxy_auth_header": {
+    "scheme": "Basic",
+    "note": "authenticated CONNECT: base64(user:pass) into Proxy-Authorization; app also carries user:pass@host:port paste form (see gsa_wrap/proxies.py)"
+  },
+  "hard_limits": {
+    "looks_local_hosts": ["localhost", "0.0.0.0", "127.0.0.1"],
+    "self_connect_guard": "would connect to ourself",
+    "self_connect_guard_va": "0x33b110"
+  }
+}

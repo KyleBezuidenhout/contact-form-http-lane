@@ -1,0 +1,99 @@
+{
+ "honeypot_fields": [
+  {
+   "name": "wpforms[hp]",
+   "evidence": "proven"
+  },
+  {
+   "name": "_wpcf7_ak_hp_textarea",
+   "evidence": "proven"
+  },
+  {
+   "name": "ak_hp_textarea",
+   "evidence": "proven"
+  },
+  {
+   "name": "everest_forms[hp]",
+   "evidence": "proven"
+  },
+  {
+   "name": "winnie-pooh",
+   "evidence": "proven"
+  },
+  {
+   "name": "coblocks-verify-email",
+   "evidence": "proven"
+  },
+  {
+   "name": "apbct__email_id__wp_contact_form_7",
+   "evidence": "proven"
+  },
+  {
+   "name": "apbct_*",
+   "evidence": "proven"
+  },
+  {
+   "name": "th_rh_name",
+   "evidence": "proven"
+  },
+  {
+   "name": "CaptchaTV2",
+   "evidence": "proven"
+  },
+  {
+   "name": "Lorem ipsum",
+   "evidence": "proven"
+  },
+  {
+   "name": "contact-advertisement-click-through-url",
+   "evidence": "proven"
+  }
+ ],
+ "platform_templates": [
+  {
+   "name": "wpforms",
+   "evidence": "proven"
+  },
+  {
+   "name": "cf7",
+   "evidence": "proven"
+  },
+  {
+   "name": "_wpcf7",
+   "evidence": "proven"
+  },
+  {
+   "name": "everest_forms",
+   "evidence": "proven"
+  },
+  {
+   "name": "uabb",
+   "evidence": "proven"
+  },
+  {
+   "name": "nitroform",
+   "evidence": "proven"
+  },
+  {
+   "name": "jotform",
+   "evidence": "proven"
+  },
+  {
+   "name": "webflow",
+   "evidence": "proven"
+  },
+  {
+   "name": "shopify",
+   "evidence": "proven"
+  },
+  {
+   "name": "asp.net",
+   "evidence": "proven"
+  },
+  {
+   "name": "gravity",
+   "evidence": "proven"
+  }
+ ],
+ "note": "names were searched literally in payload.exe; only hits are listed"
+}

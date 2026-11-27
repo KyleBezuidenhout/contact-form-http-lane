@@ -1,0 +1,104 @@
+{
+  "name": "gsa-website-contact status model",
+  "evidence": "proven",
+  "source_binary": "logic/unpacked/WebContact_unpacked_oep.exe",
+  "sha256": "1ed16a54164bc5156671b5c808aefe14a00a4b5fbb62d4def167476a0448ac49",
+  "base": 16777216,
+  "note": "Per-URL result is a bitmask; exactly one bit is set per row. Renderer tests low-to-high and first hit wins. A project's enabled/export filters are OR-masks of the same bits.",
+  "render": {
+    "function": "FUN_007a625c",
+    "va": "0x7a625c",
+    "asm": "logic/asm/asm_007a625c.txt",
+    "convention": "EAX=code(mask), EDX=out AnsiString; code==0 -> string_clear (empty)",
+    "test_order": [
+      {"bit": "0x001", "value": 1, "string": "busy, please wait...", "str_va": "0x7a6338", "meaning": "queued / in-flight"},
+      {"bit": "0x002", "value": 2, "string": "failed", "str_va": "0x7a6358", "meaning": "generic failure"},
+      {"bit": "0x004", "value": 4, "string": "failed (no Contact-Links found)", "str_va": "0x7a6368", "meaning": "no candidate link discovered"},
+      {"bit": "0x100", "value": 256, "string": "failed (JavaScript protected)", "str_va": "0x7a6390", "meaning": "form contract outside replay table"},
+      {"bit": "0x008", "value": 8, "string": "failed (no Contact-Form found)", "str_va": "0x7a63b8", "meaning": "page fetched, no form matched"},
+      {"bit": "0x010", "value": 16, "string": "filtered out", "str_va": "0x7a63e0", "meaning": "rule-filtered"},
+      {"bit": "0x040", "value": 64, "string": "contact form successfully found", "str_va": "0x7a63f8", "meaning": "form found / submit reached, unconfirmed"},
+      {"bit": "0x080", "value": 128, "string": "message successfully sent", "str_va": "0x7a6420", "meaning": "SUCCESS"},
+      {"bit": null, "value": 0, "string": "", "meaning": "code==0 -> clear (no bit)"}
+    ],
+    "fallthrough": {"string": "N/A", "str_va": "0x7a6444", "meaning": "nonzero mask with no known bit set"}
+  },
+  "assemble": {
+    "function": "FUN_007ba590",
+    "va": "0x7ba590",
+    "decomp": "logic/decomp/status_setter_B_007ba590.c",
+    "note": "ordered predicate checks (thunk_FUN_00424510); first predicate > 0 wins -> returns exactly one bit",
+    "predicate_order": [
+      {"predicate_index": 1, "gt": 0, "returns": "0x80", "meaning": "sent (success) checked first"},
+      {"predicate_index": 2, "gt": 0, "returns": "0x40"},
+      {"predicate_index": 3, "gt": 0, "returns": "0x08"},
+      {"predicate_index": 4, "gt": 0, "returns": "0x100"},
+      {"predicate_index": 5, "gt": 0, "returns": "0x04"},
+      {"predicate_index": 6, "gt": 0, "returns": "0x10"},
+      {"predicate_index": 7, "gt": 0, "returns": "0x02"},
+      {"predicate_index": null, "all_zero": true, "returns": "0x00"}
+    ]
+  },
+  "pre_send_ready": {
+    "function": "FUN_007b63a8",
+    "va": "0x7b63a8",
+    "asm": "logic/asm/asm_007b63a8.txt",
+    "dispatch": "input must be len==2 && input[0]=='~'; index = input[1]-0x30 (uint8, must be <=0x3f); byte-table @0x7b63e5 -> 26-entry jump table @0x7b6425; else echo raw",
+    "table": {
+      "~0": "Ready failed",
+      "~1": "Ready filtered out",
+      "~2": "Captcha Error: Empty reply",
+      "~3": "filtered (unknown country)",
+      "~4": "download failed (no content)",
+      "~5": "filtered (domain not resolved)",
+      "~6": "Ready message successfully sent",
+      "~7": "Captcha Error: incomplete image data",
+      "~8": "Ready failed (no Contact-Form found)",
+      "~9": "filtered (domain in global blacklist)",
+      "~a": "Ready contact form successfully found",
+      "~b": "Ready failed (no Contact-Links found)",
+      "~c": "Captcha Error: Connection reset by peer",
+      "~d": "Captcha Error: Image height not in range",
+      "~e": "Captcha Error: image data was not correct",
+      "~f": "filtered (form-domain in global blacklist)",
+      "~g": "filtered (was sending to that site before)",
+      "~h": "Captcha Error: No text captcha solver defined",
+      "~i": "Captcha Error: timeout, waiting for captcha result.",
+      "~j": "Captcha Error: Sorry but captcha could not be solved",
+      "~k": "Captcha Error: Discontinued Recaptcha v1 found on form->will no longer work.",
+      "~l": "Ready contact form successfully found / Requires captcha input",
+      "~m": "Ready contact form successfully found / Requires recaptcha v2 input",
+      "~n": "Ready contact form successfully found / Requires recaptcha v3 input",
+      "~o": "Ready contact form successfully found / Requires text captcha input"
+    }
+  },
+  "export_filter_bits": {
+    "function": "FUN_007bc335",
+    "va": "0x7bc335",
+    "asm": "logic/asm/asm_007bc335.txt",
+    "dialog": "Export Options",
+    "note": "checkbox value == mask bit; dialog returns OR of ticked values in [EBP-0x2c]; OR==0 aborts export",
+    "checkboxes": [
+      {"label": "Status - None", "value": "0x20", "va": "0x7bcf90"},
+      {"label": "Status - Busy", "value": "0x01", "va": "0x7bcfa8"},
+      {"label": "Status - Failed - Other", "value": "0x02", "va": "0x7bcfc0"},
+      {"label": "Status - Failed - No URL", "value": "0x04", "va": "0x7bcfe0"},
+      {"label": "Status - Failed - No Form", "value": "0x08", "va": "0x7bd004"},
+      {"label": "Status - Failed - JavaScript Protected", "value": "0x100", "va": "0x7bd028"},
+      {"label": "Status - Filtered", "value": "0x10", "va": "0x7bd058"},
+      {"label": "Status - Successfully Checked", "value": "0x40", "va": "0x7bd074"},
+      {"label": "Status - Successfully Sent", "value": "0x80", "va": "0x7bd09c"}
+    ],
+    "extra_options": [
+      {"label": "Save with CSV-Data", "va": "0x7bcf44", "gate": "export type not in {0,4} and project column-list @+0x360 has >0 entries"},
+      {"label": "Save Selected Items Only", "va": "0x7bcf6c", "gate": "selected-count field @+0x320 > 0"}
+    ]
+  },
+  "export_formats": {
+    "source": "FUN_007bc335 jump table @0x7bc3aa over combo index [EBP-0x30] (0..5, else default)",
+    "extensions": [".csv", ".csv", ".txt", ".txt", ".wcf", "-> default"],
+    "emitted_types": {"csv_mode": [1, 5], "txt_mode": [2, 4], "wcf_mode": [0], "default": 1},
+    "filenames": {"csv": "0x7bcf00", "txt": "0x7bcf10", "wcf": "0x7bcf20"},
+    "note": "wcf == project file; csv_data flag consumed by the writer for the extended column layout (closes U7 remainder)"
+  }
+}

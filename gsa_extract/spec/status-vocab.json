@@ -1,0 +1,43 @@
+{
+  "evidence": "proven",
+  "note": "Status strings are a bitmask, not free text. Canonical mapping in spec/status-bitmask.json (proven from FUN_007a625c renderer + FUN_007ba590 assembler + FUN_007b63a8 ready table).",
+  "result_bits": {
+    "0x000": "N/A / unset",
+    "0x001": "busy, please wait...",
+    "0x002": "failed",
+    "0x004": "failed (no Contact-Links found)",
+    "0x008": "failed (no Contact-Form found)",
+    "0x010": "filtered out",
+    "0x040": "contact form successfully found",
+    "0x080": "message successfully sent",
+    "0x100": "failed (JavaScript protected)",
+    "0x020": "Status - None (export filter only)"
+  },
+  "ready_prefix": "~0..~o -> spec/status-bitmask.json (pre_send_ready.table)",
+  "terms": {
+    "success": 194,
+    "failed": 170,
+    "filtered": 7,
+    "captcha": 6449,
+    "javascript protected": 3,
+    "duplicate": 39,
+    "already": 38,
+    "silent": 4,
+    "confirmed": 3,
+    "submitted": 19,
+    "banned": 2556,
+    "blocked": 23,
+    "timeout": 517,
+    "proxy": 1751,
+    "socket": 28,
+    "redirect": 271,
+    "resolve": 13,
+    "unknown": 255,
+    "javscript": 1,
+    "recaptcha": 562,
+    "hcaptcha": 74,
+    "cloudflare": 41,
+    "turnstile": 20
+  },
+  "caveat": "terms{} are substring frequencies in the string corpus; the exact status mapping is the result_bits table above"
+}

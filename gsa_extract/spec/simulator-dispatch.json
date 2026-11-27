@@ -1,0 +1,54 @@
+{
+  "name": "gsa-website-contact AJAX/browser simulator dispatcher",
+  "evidence": "proven",
+  "source_binary": "logic/unpacked/WebContact_unpacked_oep.exe",
+  "sha256": "1ed16a54164bc5156671b5c808aefe14a00a4b5fbb62d4def167476a0448ac49",
+  "closes_unknown": "U3",
+  "function": {"name": "FUN_007ad914", "va": "0x7ad914", "size": 9700, "asm": "logic/asm/asm_007ad914.txt", "decomp": "logic/decomp/js_ajax_simulator_007ad914.c"},
+  "model": "No JS engine. GSA fingerprints the fetched form body and rewrites the submit into the platform's native AJAX contract by splicing page-embedded JS vars; unmatched JS-built bodies -> mask |= 0x100 (failed JavaScript protected).",
+  "prepass": {
+    "note": "before dispatch the dispatcher reads embedded anti-bot/version markers and lifts them into fields",
+    "markers": [
+      {"va": "0x7b06a8", "literal": "hpc"},
+      {"va": "0x7b06b4", "literal": "token"},
+      {"va": "0x7b06c4", "literal": "js_chal", "action": "iframe js_chal into a hidden field"},
+      {"va": "0x7b06d4", "literal": "x"},
+      {"va": "0x7b06e0", "literal": "\"version_hash\":\""},
+      {"va": "0x7b0708", "literal": "version_hash"},
+      {"va": "0x7b0720", "literal": "ak_js"},
+      {"va": "0x7b0730", "literal": "ga_userid", "action": "fill 'undefined'"},
+      {"va": "0x7b0744", "literal": "undefined"}
+    ]
+  },
+  "dispatch_order": [
+    {"va": "0x7b0758", "trigger": "frm-fluent-form", "platform": "Fluent Forms", "action": "fluentform_submit", "endpoint": "/wp-admin/admin-ajax.php", "fields": ["data-form_id=", "fluentform_", "form_id"], "script_vars": ["var fluentFormVars", "ajaxUrl"]},
+    {"va": "0x7b085c", "trigger": "wpa_field_info", "platform": "AppSalon/wpa", "action": "un-hide", "fields": ["wpa_field_name", "wpa_field_value"]},
+    {"va": "0x7b08bc", "trigger": "_wpcf7", "platform": "Contact Form 7", "action": "cf7 feedback", "route": "/contact-forms/wpcf7.getId($form)/feedback", "script_vars": ["var wpcf7", "root", "namespace", "wpcf7.apiSettings.getRoute("], "tokens": ["_wpcf7_ak_hp_textarea", "_wpcf7_ak_js"], "cache_paths": ["/contact-form-7/includes/js/", "/wp-content/cache/min/1/"], "headers": ["Accept: application/json, */*;q=0.1|sec-fetch-dest: empty|sec-fetch-mode: cors|sec-fetch-site: same-origin|sec-gpc: 1"]},
+    {"va": "0x7b0b54", "trigger": "tildacdn.", "platform": "Tilda", "endpoint": "https://forms.tildacdn.com/procces/", "triggers": ["tilda.ws"]},
+    {"va": "0x7b0ba8", "trigger": "EVENTTARGET", "platform": "ASP.NET WebForms", "action": "doPostBack", "fields": ["EVENTARGUMENT", "PostBackOptions(", "&quot;"], "script_vars": ["doPostBack("]},
+    {"va": "0x7b0c2c", "trigger": "var uabb =", "platform": "UABB", "fields": ["ajax_url", "uabb_builder_email", "terms_checked", "pageid\":\"", "post_id", "node_id"], "header": "X-Requested-With: XMLHttpRequest", "note": "also strips 'rm fl-node-' / reads 'data-node='"},
+    {"va": "0x7b0d40", "trigger": "var wpuf_frontend", "platform": "WP User Frontend", "fields": ["ajaxurl"], "header": "X-Requested-With: XMLHttpRequest"},
+    {"va": "0x7b0d5c", "trigger": "var cnArgs", "platform": "generic wp ajax", "fields": ["ajaxurl", "/ajax-contact.php"]},
+    {"va": "0x7b0d80", "trigger": "var tve_frontend_", "platform": "Thrive (tve)", "action": "tve_api_form_submit", "fields": ["url", "post_id", "frontend_post_id", "data-settings-id=", "_tcb_id"], "tokens": ["tcb_token"], "header": "X-Requested-With: XMLHttpRequest"},
+    {"va": "0x7b0e34", "trigger": "mk-contact-form", "platform": "MK Contact Form", "action": "mk_contact_form", "endpoint": "ajax.php", "header": "X-Requested-With: XMLHttpRequest"},
+    {"va": "0x7b0e78", "trigger": "forminator_ajax", "platform": "Forminator", "action": "admin-ajax", "script_vars": ["var ForminatorFront", "\"ajaxUrl\":"], "fallback": ["/ajax-contact.php"], "header": "X-Requested-With: XMLHttpRequest"},
+    {"va": "0x7b0edc", "trigger": "squarespace.com", "platform": "Squarespace", "render": "/api/census/form-render?crumb=", "submit_key": "/api/form/FormSubmissionKey", "submit": "/api/form/SaveFormSubmission", "fields": ["formId", "pageTitle", "pageId", "contentSource", "pagePath"], "cookies": ["ss_cid", "ss_cvisit", "ss_cvr=", "ss_cvt="], "note": "builds {\"formId\":\"..\",\"pageTitle\":..} JSON; '|1' cookie append"},
+    {"va": "0x7b1170", "trigger": "elementor", "platform": "Elementor Pro", "action": "elementor_pro_forms_send_form", "endpoint": "../wp-admin/admin-ajax.php", "script_vars": ["ElementorProFrontendConfig", "\"ajax_url\":", "\"ajaxurl\":"], "header": "X-Requested-With: XMLHttpRequest"},
+    {"va": "0x7b12e8", "trigger": " data-token=\"", "platform": "WPForms", "action": "wpforms_submit", "fields": ["wpforms[token]", "wpforms[id]", "page_url", "\"page_title\":", "page_title", "\"page_id\":", "page_id", "start_timestamp", "end_timestamp", "antispam_token"], "note": "also 'wp-json' fallback"},
+    {"va": "0x7b13d8", "trigger": "type=\"nitropack/inlinescript\"", "platform": "NitroPack", "fields": ["unique_id"], "paths": ["/base.js?ver="]},
+    {"va": "0x7b1444", "trigger": "$.ajax({url:'", "platform": "generic jquery ajax", "note": "extracts $.ajax url literal"},
+    {"va": "0x7b145c", "trigger": "csfForm", "platform": "Cforms (cfs)", "endpoint": "../wp-admin/admin-ajax.php", "fields": ["id", "cfs_actions_", "=_JSON%3A%7B%22show%22%3A1%2C%22submit%22%3A1%2C%22submit_success%22%3A1%7D", "cfs", "pl", "ajax", "reqType"], "header": "X-Requested-With: XMLHttpRequest"},
+    {"va": "0x7b1528", "trigger": "data-wf-site=\"", "platform": "Webflow", "endpoint": "https://webflow.com/api/v1/form/", "fields": ["name=\"", "\" data-name=\"", "fields[", "]"], "triggers": ["webflow."]},
+    {"va": "0x7b161c", "trigger": "dolphin", "platform": "Boonex Dolphin", "fields": ["tve-f-a-hidden", "value="]},
+    {"va": "0x7b1654", "trigger": "fusion-form", "platform": "Fusion Builder", "action": "fusion_form_submit_ajax", "endpoint_action": "action=fusion_form_update_view&form_id=", "tokens": ["fusion_form_nonce", "&fusion-fields-hold-private-data="], "script_vars": ["var formCreatorConfig", "data-config=", "ajaxurl"], "fields": ["form_id", "post_id", "field_labels", "field_types", "hidden_field_names"]},
+    {"va": "0x7b17dc", "trigger": "gp-component", "platform": "GroovePages", "script_vars": ["setupGroovemailForm(", "\"formId\":", "data-gp-site-id=\"", "data-gp-page-id=\""], "fields": ["form_submit_type", "url_redirect", "groovepages_site_id", "groovepages_page_id"]},
+    {"va": "0x7b18e8", "trigger": "_orig_referrer=", "platform": "Shopify", "cookies": ["receive-cookie-deprecation=1", "shopify_pay_redirect=pending", "_shopify_sa_t=", "_shopify_sa_p=", "locale_bar_accepted"], "datetime": "yyyy\"-\"mm\"-\"dd\"T\"hh\":\"nn\":\"ss\".\"zzz", "headers": ["sec-fetch-dest: document|sec-fetch-mode: navigate|sec-fetch-site: same-origin|sec-fetch-user: ?1"]},
+    {"va": "0x7b1a80", "trigger": "wpforms-ajax-form", "platform": "WPForms fallback", "action": "admin-ajax", "script_vars": ["\"ajaxurl\":", "../wp-admin/admin-ajax.php"]}
+  ],
+  "captcha_response_fields": {
+    "recaptcha_v2_v3": "g-recaptcha-response",
+    "hcaptcha": "h-captcha-response",
+    "cloudflare_turnstile": "cf-turnstile-response"
+  },
+  "hard_fail": {"mask_bit": "0x100", "string": "failed (JavaScript protected)", "str_va": "0x7a6390", "meaning": "form body built by un-modelled JS outside this table"}
+}

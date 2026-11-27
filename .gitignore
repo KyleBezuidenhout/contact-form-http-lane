@@ -1,0 +1,27 @@
+# --- secrets / private resources (NEVER commit) ---
+.env
+*.env
+!.env.example
+proxy-pools/*.txt
+proxy-pools/*.csv
+!proxy-pools/*.sample
+
+# --- local runtime state ---
+data/
+.panel/
+*.db
+*.db-wal
+*.db-shm
+campaigns/
+
+# --- python ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# --- os / editor ---
+.DS_Store
+._*

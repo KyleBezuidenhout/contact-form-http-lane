@@ -1,0 +1,21 @@
+# HTTP contact-form lane — runtime dependencies.
+# Python 3.10+ recommended (works on 3.9). Install:  pip install -r requirements.txt
+
+# Engine HTTP client — browser-grade TLS/JA3 fingerprint without a browser.
+curl_cffi>=0.6
+
+# Used by the engine wire layer and the captcha solver HTTP calls.
+requests>=2.28
+
+# Typed settings model (gsa_wrap.schema).
+pydantic>=1.10
+
+# Auto-sizing of worker threads from host CPU/RAM.
+psutil>=5.9
+
+# Loads a local .env for captcha keys (optional but convenient).
+python-dotenv>=1.0
+
+# OPTIONAL — only needed if you enable the stealth *browser* captcha fallback
+# (captcha_bypass.browser / Bypass). The HTTP lane does NOT require it.
+# seleniumbase>=4.20

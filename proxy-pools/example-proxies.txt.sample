@@ -1,0 +1,21 @@
+# Proxy pool file — ONE proxy per line. Rename to e.g. my-proxies.txt and point
+# `run_http_lane.py pool --file ...` at it. This .sample is tracked; real pool
+# files are .gitignored so credentials never get committed.
+#
+# Accepted line formats (either works):
+#   host:port
+#   username:password@host:port
+#   host:port:username:password        (also tolerated)
+#
+# A leading scheme (http://), blank lines and #-comments are ignored.
+#
+# What the original system used (for reference — supply your OWN):
+#   * Grade: shared DATACENTER proxies (cheap), ~100 IPs in the live pool.
+#   * Vendor: Webshare (https://www.webshare.io) — "proxy list" / rotating DC.
+#   The lane bans a proxy that fails its transport and rotates to the next live
+#   one, so size the pool to your thread count (a few dozen+ for real volume).
+#
+# Example (NOT real — replace with your own):
+# 203.0.113.10:3128:user123:pass123
+# 203.0.113.11:3128:user123:pass123
+# 198.51.100.5:8080
