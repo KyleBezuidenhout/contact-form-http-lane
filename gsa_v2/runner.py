@@ -20,6 +20,7 @@ Retry policy (small, conservative — credits/limits are real):
   * filtered         -> lead 'skipped', no retry
   * proxy_dead       -> retryable up to max_attempts on another proxy, then 'failed'
   * captcha_*        -> retryable up to max_attempts, then 'failed'
+  * form answered    -> retryable ONCE (the POST already landed), then 'failed'
   * everything else  -> retryable up to max_attempts, then 'failed'
 """
 
@@ -36,6 +37,16 @@ from .engine import Engine
 
 _NON_RETRYABLE = {"filtered", "no_form"}
 _BACKOFF_BASE = 60.0
+
+# A failure whose detail starts with this reached the form and came back with an
+# HTTP response ("submit http 200; json ok=false"): the fields go out again
+# byte-identical, so a retry only buys a fresh nonce and a fresh spintax render.
+# Two tries is the cap — a third POST is how one lead comes back as three copies
+# of the same message in a real inbox. Failures *before* the form (timeout, dead
+# proxy, a 5xx on the POST) keep the full max_attempts ladder: those are the
+# network's fault and a different proxy genuinely changes the outcome.
+_SUBMIT_ANSWERED = "submit http "
+_SUBMIT_ANSWERED_ATTEMPTS = 2
 
 # Captcha tokens are valid ~120s. Caching a solved (kind, sitekey) token for a
 # short window mirrors the app's shipped recaptcha_cache.dat and stops a run
@@ -774,7 +785,10 @@ def _retry_or_fail(store, lead, ts, max_attempts, outcome, result_code, detail,
                    log_id=None, *, lock=None, fast=False):
     attempts = int(lead.get("attempts") or 0) + 1
     lead_id = int(lead["id"])
-    if attempts < max_attempts:
+    # The form already answered (see _SUBMIT_ANSWERED): one retry, then fail.
+    limit = (min(max_attempts, _SUBMIT_ANSWERED_ATTEMPTS)
+             if (detail or "").startswith(_SUBMIT_ANSWERED) else max_attempts)
+    if attempts < limit:
         # a proxy failure is not the site's fault: short, even backoff so the
         # retry lands quickly on a different (now-unbanned) proxy.
         backoff = (5.0 if fast else _BACKOFF_BASE * (2 ** (attempts - 1)))

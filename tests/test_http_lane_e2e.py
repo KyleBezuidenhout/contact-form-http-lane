@@ -54,9 +54,12 @@ class FakeClient:
     page is the linked one.
     """
 
-    def __init__(self, routes: dict[str, bytes], fallback: bytes = BLANK_HTML):
+    def __init__(self, routes: dict[str, bytes], fallback: bytes = BLANK_HTML,
+                 post_body=None, post_raises: bool = False):
         self.routes = routes
         self.fallback = fallback
+        self.post_body = post_body
+        self.post_raises = post_raises
         self.log: list[tuple[str, str]] = []
         self.posts: list[bytes] = []
 
@@ -74,7 +77,10 @@ class FakeClient:
         if req.method == "HEAD":
             return self._resp(req.url, b"")
         self.posts.append(req.body or b"")
-        return self._resp(req.url, THANKS)
+        if self.post_raises:
+            raise wire.TransportError("post boom")
+        body = self.post_body if self.post_body is not None else THANKS
+        return self._resp(req.url, body)
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -251,3 +257,52 @@ def test_a_guessable_message_column_prefers_message_over_email(_isolated_db, tmp
     # the Email column still feeds the identity's contact field
     assert ident["email"] == "hi@acme.example"
     assert ident["company"] == "Acme"
+
+
+def _drive_until_settled(store, cid, client, lead, rounds=5):
+    """Tick the same lead until it stops being retryable; return the last row."""
+    for _ in range(rounds):
+        runner.process_campaign(cid, store=store,
+                                engine=engine_mod.Engine(client=client),
+                                leads=[lead], threads=1, arm=True)
+        lead = dict(store.get_lead(lead["id"]))
+        if lead["status"] != "pending":
+            break
+    return lead
+
+
+def test_form_verdict_retries_once_then_fails(_isolated_db):
+    """A form that answers 200 + a verdict against us is POSTed ONE extra time.
+
+    The fields are identical on a re-POST, so the third attempt is how one lead
+    ends up as three copies of the same message in the business's inbox.
+    """
+    store = _isolated_db
+    c = store.create_campaign(name="verdict")
+    cid = int(c["id"])
+    store.add_leads(cid, [("https://verdict.example/", {})])
+    lead = dict(store.q("SELECT * FROM leads WHERE campaign_id=?", (cid,))[0])
+    client = FakeClient({"/": FORM_HTML}, post_body=b'{"ok":false}')
+
+    lead = _drive_until_settled(store, cid, client, lead)
+
+    assert client.counts().get("POST") == 2, client.log
+    assert lead["status"] == "failed"
+    assert lead["last_result"] == "validation_reject"
+
+
+def test_transport_failure_keeps_the_full_ladder(_isolated_db):
+    """A POST that never landed the body keeps retrying to max_attempts (3):
+    a different proxy genuinely changes a transport failure."""
+    store = _isolated_db
+    c = store.create_campaign(name="transport")
+    cid = int(c["id"])
+    store.add_leads(cid, [("https://transport.example/", {})])
+    lead = dict(store.q("SELECT * FROM leads WHERE campaign_id=?", (cid,))[0])
+    client = FakeClient({"/": FORM_HTML}, post_raises=True)
+
+    lead = _drive_until_settled(store, cid, client, lead)
+
+    assert client.counts().get("POST") == 3, client.log
+    assert lead["status"] == "failed"
+
