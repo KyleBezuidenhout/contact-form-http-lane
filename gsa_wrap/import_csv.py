@@ -48,9 +48,12 @@ from pathlib import Path
 
 from .config_io import ConfigError
 
-URL_HEADERS = {"url", "website", "site", "link", "domain"}
-MESSAGE_HEADERS = {"message", "msg", "body", "text", "personal message", "email"}
-SUBJECT_HEADERS = {"subject", "title", "headline"}
+# Header tables, most-specific first: an importer that has to GUESS the url /
+# message / subject column walks these in order, so `Body` beats `Email` (which
+# some exports use for the message, hence last) instead of set iteration order.
+URL_HEADERS = ("url", "website", "site", "link", "domain")
+MESSAGE_HEADERS = ("message", "personal message", "msg", "body", "text", "email")
+SUBJECT_HEADERS = ("subject", "title", "headline")
 
 CHANGELOG_EVIDENCE = [
     "1.52 - import CSV files with URLs + other data, reference via %csv-header-cell-name% in message",

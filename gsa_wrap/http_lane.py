@@ -28,12 +28,14 @@ from . import store
 def per_lead_identity(campaign_id: int, lead: dict) -> dict:
     """Per-lead identity dict for the HTTP engine (Phase 5).
 
-    Mirrors the browser lane's per-lead identity: the answer is derived from the
-    campaign identity config + the lead's own data, with an optional sender-mailbox
-    pool giving each domain a sticky mailbox + a reply-to plus-address keyed on the
-    LEAD id (`local+<lead_id>@domain`). Degrades to the campaign identity when
-    nothing per-lead is set.
+    The field + alias + campaign-identity walk is the browser lane's
+    :func:`lane_b_identity.base_identity` (reused, not copied), with an optional
+    sender-mailbox pool giving each domain a sticky mailbox + a reply-to
+    plus-address keyed on the LEAD id (`local+<lead_id>@domain`), then the random
+    identity fills whatever the operator left unset. Degrades to the campaign
+    identity when nothing per-lead is set.
     """
+    from . import lane_b_identity as _ident
     fields = dict(lead.get("fields") or {})
     # A raw lead row (not from claim_batch) has no `fields`; load its lead_data.
     if not fields and lead.get("id") is not None:
@@ -41,26 +43,13 @@ def per_lead_identity(campaign_id: int, lead: dict) -> dict:
             fields = store.lead_data(int(lead["id"]))
         except Exception:
             fields = {}
-    out: dict[str, str] = {k: str(fields[k]) for k in
-                           ("name", "first", "last", "email", "phone", "company")
-                           if fields.get(k)}
-    try:
-        for r in store.list_identity(campaign_id):
-            field = str(r.get("field") or "").strip().lower()
-            if not field or int(r.get("manual") or 0):
-                continue
-            mode = str(r.get("mode") or "")
-            if mode == "fixed" and str(r.get("value") or "") != "":
-                out[field] = str(r["value"])
-            elif mode == "map":
-                col = str(r.get("column_name") or "")
-                if col and col in fields:
-                    out[field] = str(fields[col])
-    except Exception:
-        pass
+    # Shared walk — including the CSV-header aliases ("Company Name" -> company,
+    # "E-Mail" -> email). A second hand-rolled copy here silently dropped those,
+    # so a company column never reached the form and the random identity below
+    # masked it with a generated company.
+    out: dict[str, str] = dict(_ident.base_identity(campaign_id, lead))
     # sticky sender mailbox + plus-address reply-to (if a pool is configured)
     try:
-        from . import lane_b_identity as _ident
         pool = _ident.get_pool(campaign_id)
         if pool:
             dom = store.domain_key(lead.get("url", ""))

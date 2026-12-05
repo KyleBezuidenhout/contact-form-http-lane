@@ -785,6 +785,14 @@ MIGRATIONS: list[tuple[int, list[str]]] = [
         )
         """,
     ]),
+    (15, [
+        # Variations carry the subject line again. Migration 5 had merged the old
+        # subject into the body and DROPPED the column, which left the lane able
+        # to set a form's subject field only from a CSV column or a fixed pin —
+        # no template, no spintax, and no per-arm A/B on the subject. Defaulted,
+        # so every existing variation keeps an empty template and falls back.
+        "ALTER TABLE variations ADD COLUMN subject_tpl TEXT NOT NULL DEFAULT ''",
+    ]),
 ]
 
 SCHEMA_VERSION = max(v for v, _ in MIGRATIONS)
@@ -1085,12 +1093,14 @@ def delete_step(step_id: int) -> bool:
 
 
 def add_variation(step_id: int, *, label: str | None = None, weight: int = 1,
-                  body_tpl: str = "", enabled: bool = True) -> dict:
+                  body_tpl: str = "", subject_tpl: str = "",
+                  enabled: bool = True) -> dict:
     with tx() as c:
         cur = c.execute(
-            "INSERT INTO variations(step_id, label, weight, body_tpl, enabled) "
-            "VALUES (?,?,?,?,?)",
-            (step_id, label, max(1, int(weight)), body_tpl, 1 if enabled else 0),
+            "INSERT INTO variations(step_id, label, weight, body_tpl, subject_tpl, enabled) "
+            "VALUES (?,?,?,?,?,?)",
+            (step_id, label, max(1, int(weight)), body_tpl, subject_tpl,
+             1 if enabled else 0),
         )
         vid = int(cur.lastrowid)
     return get_variation(vid)
@@ -1109,7 +1119,7 @@ def list_variations(step_id: int, *, enabled_only: bool = True) -> list[dict]:
 
 
 def update_variation(variation_id: int, **fields: Any) -> dict | None:
-    allowed = ("label", "weight", "body_tpl", "enabled")
+    allowed = ("label", "weight", "body_tpl", "subject_tpl", "enabled")
     payload = {k: fields[k] for k in allowed if k in fields}
     if not payload:
         return get_variation(variation_id)

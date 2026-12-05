@@ -58,6 +58,7 @@ for _p in (_ROOT, _ROOT / "gsa_clone"):          # gsa_clone/ holds the engine p
 os.environ.setdefault("PANEL_DATA_DIR", str(_ROOT / "data"))
 
 from gsa_wrap import store                      # noqa: E402
+from gsa_wrap import import_csv as import_csv_mod  # noqa: E402
 from gsa_wrap import arm as arm_mod             # noqa: E402
 from gsa_wrap import proxies as proxies_mod     # noqa: E402
 from gsa_wrap import http_lane                  # noqa: E402
@@ -86,6 +87,49 @@ def _ensure_message_step(campaign_id: int) -> None:
         return
     step = store.add_step(campaign_id)
     store.add_variation(int(step["id"]), label="message", body_tpl=MESSAGE_TOKEN)
+
+
+def _copy_text(inline: str | None, path: str | None) -> str | None:
+    """The copy for one channel: the inline string, else the file's contents."""
+    if path:
+        return Path(path).read_text(encoding="utf-8").strip()
+    return inline
+
+
+def _write_copy(campaign_id: int, *, body: str | None, subject: str | None,
+                append: bool = False) -> dict:
+    """Set the campaign's subject/body template on its step's variation.
+
+    Replaces the `{{message}}` placeholder variation the import creates. With
+    ``append`` it ADDS a variation instead of overwriting, so a second arm can be
+    A/B tested (each arms weight 1, picked at random per lead).
+    """
+    step = store.first_step(campaign_id) or store.add_step(campaign_id)
+    fields: dict[str, str] = {}
+    if body is not None:
+        fields["body_tpl"] = body
+    if subject is not None:
+        fields["subject_tpl"] = subject
+    if append:
+        n = len(store.list_variations(int(step["id"]), enabled_only=False)) + 1
+        return store.add_variation(int(step["id"]), label=f"arm{n}", **fields)
+    existing = store.list_variations(int(step["id"]), enabled_only=True)
+    if existing:
+        return store.update_variation(int(existing[0]["id"]), **fields) or existing[0]
+    return store.add_variation(int(step["id"]), label="copy", **fields)
+
+
+def cmd_copy(a) -> None:
+    c = _campaign(a.campaign)
+    body = _copy_text(a.body, a.body_file)
+    subject = _copy_text(a.subject, a.subject_file)
+    if body is None and subject is None:
+        sys.exit("nothing to set: pass --body/--body-file and/or --subject/--subject-file")
+    v = _write_copy(int(c["id"]), body=body, subject=subject, append=bool(a.append))
+    print(json.dumps({"campaign": c["name"], "variation": v["id"],
+                      "appended": bool(a.append),
+                      "subject_tpl": v.get("subject_tpl") or "",
+                      "body_tpl": v.get("body_tpl") or ""}, indent=2))
 
 
 def _pending_remaining(campaign_id: int) -> int:
@@ -122,6 +166,10 @@ def cmd_create(a) -> None:
         retry_failed=1,
     )
     _ensure_message_step(int(c["id"]))
+    body = _copy_text(a.body, a.body_file)
+    subject = _copy_text(a.subject, a.subject_file)
+    if body is not None or subject is not None:
+        _write_copy(int(c["id"]), body=body, subject=subject)
     print(json.dumps({"campaign": c["name"], "id": c["id"], "lane": c["lane"],
                       "pool": c.get("proxy_pool_slug"), "tz": c["tz"],
                       "armed": False, "max_attempts": c["max_attempts"]}, indent=2))
@@ -136,9 +184,17 @@ def cmd_identity(a) -> None:
         field, value = pair.split("=", 1)
         store.set_identity(int(c["id"]), field.strip(), mode="fixed", value=value)
         out[field.strip()] = value
+    for pair in a.map or []:
+        if "=" not in pair:
+            sys.exit(f"bad --map {pair!r} (want field=column)")
+        field, col = pair.split("=", 1)
+        store.set_identity(int(c["id"]), field.strip(), mode="map",
+                            column_name=col.strip())
+        out[field.strip()] = f"<{col.strip()}>"
     rows = store.list_identity(int(c["id"]))
     print(json.dumps({"campaign": c["name"], "set": out,
-                      "identity": {r["field"]: r.get("value") for r in rows}}, indent=2))
+                      "identity": {r["field"]: (r.get("value") or r.get("column_name"))
+                                   for r in rows}}, indent=2))
 
 
 def cmd_import(a) -> None:
@@ -147,18 +203,28 @@ def cmd_import(a) -> None:
     rows: list[tuple[str, dict]] = []
     with open(a.csv, encoding="utf-8-sig", errors="replace", newline="") as fh:
         rdr = csv.DictReader(fh)
-        headers = {h.lower(): h for h in (rdr.fieldnames or [])}
-        url_h = headers.get(a.url_col.lower())
-        msg_h = headers.get(a.message_col.lower())
+        headers = {str(h).lower(): h for h in (rdr.fieldnames or []) if h}
+        url_h = headers.get(a.url_col.lower()) or next(
+            (headers[h] for h in import_csv_mod.URL_HEADERS if h in headers), None)
         if not url_h:
             sys.exit(f"CSV has no {a.url_col!r} column (found: {rdr.fieldnames})")
+        msg_h = headers.get(a.message_col.lower()) or next(
+            (headers[h] for h in import_csv_mod.MESSAGE_HEADERS if h in headers), None)
+        subj_h = next((headers[h] for h in import_csv_mod.SUBJECT_HEADERS
+                       if h in headers), None)
         for r in rdr:
             url = (r.get(url_h) or "").strip()
             if not url:
                 continue
-            data = {}
-            if msg_h and r.get(msg_h) is not None:
-                data["message"] = r.get(msg_h) or ""
+            # EVERY other column is kept as lead_data. The `%company%`-style
+            # tokens and the identity aliases both read it, so a plain
+            # company/website/message sheet drives the form with no extra config.
+            data = {k: v for k, v in r.items()
+                    if k and k != url_h and v is not None}
+            if msg_h and r.get(msg_h):
+                data["message"] = r[msg_h]
+            if subj_h and r.get(subj_h):
+                data["subject"] = r[subj_h]
             rows.append((url, data))
     res = store.add_leads(int(c["id"]), rows)
     print(json.dumps({"campaign": c["name"], **res, "total_rows": len(rows)}, indent=2))
@@ -273,6 +339,10 @@ def main(argv=None) -> None:
     p.add_argument("--pool", default=None, help="proxy pool slug (optional = send direct)")
     p.add_argument("--tz", default="UTC")
     p.add_argument("--max-attempts", type=int, default=3, dest="max_attempts")
+    p.add_argument("--subject", default=None, help="subject line (spintax + %token%)")
+    p.add_argument("--subject-file", default=None, dest="subject_file")
+    p.add_argument("--body", default=None, help="body copy (spintax + %token%)")
+    p.add_argument("--body-file", default=None, dest="body_file")
     p.set_defaults(func=cmd_create)
 
     p = sub.add_parser("identity", help="set fixed form-fill fields")
@@ -281,6 +351,8 @@ def main(argv=None) -> None:
                    help="field=value (repeatable): name, email, phone, company, "
                         "first name, last name, Title, Website, street, city, state, "
                         "zip, country, county, fax, subject")
+    p.add_argument("--map", action="append",
+                   help="field=column (repeatable): pull the field from a CSV column")
     p.set_defaults(func=cmd_identity)
 
     p = sub.add_parser("import", help="import a CSV of url,message rows")
@@ -289,6 +361,16 @@ def main(argv=None) -> None:
     p.add_argument("--url-col", default="url", dest="url_col")
     p.add_argument("--message-col", default="message", dest="message_col")
     p.set_defaults(func=cmd_import)
+
+    p = sub.add_parser("copy", help="set the campaign subject/body copy")
+    p.add_argument("--campaign", required=True)
+    p.add_argument("--subject", default=None, help="subject line (spintax + %token%)")
+    p.add_argument("--subject-file", default=None, dest="subject_file")
+    p.add_argument("--body", default=None, help="body copy (spintax + %token%)")
+    p.add_argument("--body-file", default=None, dest="body_file")
+    p.add_argument("--append", action="store_true",
+                   help="add another variation (A/B arm) instead of overwriting")
+    p.set_defaults(func=cmd_copy)
 
     p = sub.add_parser("arm", help="toggle the send gate")
     p.add_argument("--campaign", required=True)

@@ -328,8 +328,14 @@ def _checked_by_default(control) -> bool:
     return True
 
 
-def _slot_value(slot: str, identity: dict | None, message: str | None, control) -> str:
-    """Resolve an identity slot to a value for one control (never blank)."""
+def _slot_value(slot: str, identity: dict | None, message: str | None, control,
+                subject: str | None = None) -> str:
+    """Resolve an identity slot to a value for one control (never blank).
+
+    ``subject`` is the RENDERED campaign subject line; it wins over an identity
+    ``subject`` (a CSV column or a fixed pin), which in turn wins over the
+    generic fallback. Same precedence for ``message``.
+    """
     identity = identity or {}
     if slot == "email":
         return identity.get("email", "")
@@ -360,7 +366,7 @@ def _slot_value(slot: str, identity: dict | None, message: str | None, control) 
     if slot == "website":
         return identity.get("website", "")
     if slot == "subject":
-        return identity.get("subject", "") or "Website enquiry"
+        return subject or identity.get("subject", "") or "Website enquiry"
     if slot == "message":
         return message or identity.get("message", "") or "Hi, quick question about your services."
     if slot == "name":
@@ -906,6 +912,7 @@ def send_lead(
     *,
     identity: dict | None = None,
     message: str | None = None,
+    subject: str | None = None,
     captcha: dict[str, str] | None = None,
     ua: str | None = None,
     proxy: str | None = None,
@@ -1070,14 +1077,14 @@ def send_lead(
             # a required <select> needs a non-empty value. Prefer an option that
             # matches the identity value (state -> "CA", country -> "United
             # States"); else the first option, so a placeholder isn't sent.
-            want = _slot_value(slot, identity, message, c) if slot else ""
+            want = _slot_value(slot, identity, message, c, subject) if slot else ""
             matched = _match_option(c, want) if slot in ("state", "country") else ""
             values[c] = matched or c.value or (c.options[0] if getattr(c, "options", None) else "") or "1"
         elif slot:
             # message slot: clamp to the field's own maxlength so a short box
             # still carries a coherent (possibly truncated) pitch.
-            values[c] = _clip(_slot_value(slot, identity, message, c), c) if slot == "message" \
-                else _slot_value(slot, identity, message, c)
+            values[c] = _clip(_slot_value(slot, identity, message, c, subject), c) if slot == "message" \
+                else _slot_value(slot, identity, message, c, subject)
         elif any(tok in label for tok in ("email", "e-mail", "mail")):
             values[c] = (identity or {}).get("email", "")
         elif "phone" in label or "tel" in label:

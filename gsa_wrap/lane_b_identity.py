@@ -39,6 +39,22 @@ POOL_STATE_PREFIX = "lane_b.identity_pool."
 # Lead-data / config keys that feed a per-lead identity (mirrors Identity.from_dict).
 _IDENT_KEYS = ("name", "first", "last", "first name", "last name", "email",
                "message", "subject", "phone", "company")
+# A CSV header rarely matches an identity key verbatim ("Company Name", "Website").
+# These bind those headers to the slot the form's own field classifier expects, so
+# a plain spreadsheet drives the form without a per-campaign mapping row.
+_IDENT_ALIASES: dict[str, str] = {
+    "company name": "company", "business name": "company", "organisation": "company",
+    "organization": "company", "business": "company", "firm": "company",
+    "firstname": "first", "given name": "first", "first": "first",
+    "lastname": "last", "surname": "last", "family name": "last",
+    "e-mail": "email", "email address": "email", "mail": "email",
+    "telephone": "phone", "phone number": "phone", "tel": "phone", "mobile": "phone",
+    "website url": "website", "web site": "website", "url": "website", "domain": "website",
+    "job title": "title", "position": "title",
+    "postcode": "zip", "zip code": "zip", "postal code": "zip",
+    "full name": "name", "contact name": "name", "your name": "name",
+    "city/town": "city", "town": "city",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -114,6 +130,16 @@ def base_identity(campaign_id: int, lead) -> dict:
         except Exception:
             fields = {}
     out: dict[str, str] = {k: str(fields[k]) for k in _IDENT_KEYS if fields.get(k)}
+    # A spreadsheet header ("Company Name", "Website", "E-Mail") rarely matches an
+    # identity key verbatim. Bind those to the slot the form's own field
+    # classifier fills, without ever overriding an exact-key match.
+    low = {str(k).strip().lower(): v for k, v in fields.items()}
+    for k in _IDENT_KEYS:
+        if not out.get(k) and low.get(k) not in (None, ""):
+            out[k] = str(low[k])
+    for src, dst in _IDENT_ALIASES.items():
+        if not out.get(dst) and low.get(src) not in (None, ""):
+            out[dst] = str(low[src])
     try:
         rows = store.list_identity(campaign_id)
     except Exception:

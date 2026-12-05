@@ -161,13 +161,15 @@ class Engine:
         return self._sender._verdict(url, self._status.FAILED, detail, proxy_failed=True)
 
     def send(self, url: str, *, message: str | None = None,
+             subject: str | None = None,
              captcha: dict[str, str] | None = None,
              identity: dict | None = None,
              capture: bool = False,
              page=None, proxy: str | None = None, hint: str | None = None) -> EngineResult:
         r = self._sender.send_lead(
             url, self._ensure_client(),
-            identity=identity or self.identity, message=message, captcha=captcha,
+            identity=identity or self.identity, message=message, subject=subject,
+            captcha=captcha,
             ua=self.ua, proxy=self.proxy if proxy is None else proxy,
             timeout=self.timeout,
             max_bytes=self.max_bytes, prescreen_first=self.prescreen_first,

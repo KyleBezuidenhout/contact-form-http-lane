@@ -290,12 +290,14 @@ def _solve_on_page(page, solver, attempt: int = 0) -> dict[str, str]:
     return tokens
 
 
-def _render_message(store, campaign: dict, lead: dict) -> str:
+def _render_copy(store, campaign: dict, lead: dict) -> tuple[str, str]:
+    """``(subject, body)`` for one lead, spintax applied. Never raises."""
     try:
         from gsa_wrap import scheduler as _sched
-        return _sched.render_one(campaign, lead).body
+        r = _sched.render_one(campaign, lead)
+        return r.subject or "", r.body or ""
     except Exception:
-        return str(lead.get("message") or "")
+        return "", str(lead.get("message") or "")
 
 
 def _campaign_proxies(store, campaign: dict) -> list[str]:
@@ -570,7 +572,7 @@ def process_campaign(
             client=c, identity=lead_identity, proxy=lead_proxy,
             max_bytes=max_bytes, prescreen_first=prescreen)
         try:
-            message = _render_message(store, campaign, lead)
+            subject, message = _render_copy(store, campaign, lead)
             res = None
             if prescreen:
                 res = eng.prescreen(url, proxy=lead_proxy)   # None = worth a fetch
@@ -584,7 +586,8 @@ def process_campaign(
                 else:
                     cap_tokens = (_solve_on_page(page, solver, attempt)
                                   if (solver and page.status < 400) else {})
-                    res = eng.send(url, message=message, captcha=cap_tokens or None,
+                    res = eng.send(url, message=message, subject=subject,
+                                   captcha=cap_tokens or None,
                                    identity=lead_identity, capture=_capture,
                                    page=page, proxy=lead_proxy, hint=hint)
         except Exception as exc:                      # keep the tick alive
@@ -668,7 +671,7 @@ def process_campaign(
         log_id = None
         try:
             log_id = store.log_queue(int(campaign["id"]), lead_id, step_id=step_id,
-                                     variation_id=None, subject="", body=message,
+                                     variation_id=None, subject=subject, body=message,
                                      raw_line=url)
         except Exception:
             log_id = None
