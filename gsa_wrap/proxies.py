@@ -18,10 +18,17 @@ dialog and mirrored in `proxy-pools/README.md`):
 
     host:port                          (IP-authed / open)
     login:password@host:port           (user/pass authed)
+    host:port:login:password           (Webshare dashboard download — the vendor
+                                        the pool file was measured against)
 
 Also tolerated, because dashboards emit them: a leading `scheme://`, a private
 port, and `#`/blank comment lines. The scheme is *not* stored — GSA keeps the
 protocol in the separate `... proxy type` project keys (`PROXY_TYPE_KEYS`).
+
+The four-field colon form is read in the dashboard's own order (host:port first);
+if its second field is not a port the line is read as the mirror
+`login:password:host:port`. Both are strict: a field that is not a valid host or
+port rejects the line rather than inventing an endpoint.
 
 Evidence for the format, not assumed:
   * `proxy-pools/README.md` documents `host:port` and `login:password@host:port`
@@ -61,6 +68,31 @@ _LINE_RE = re.compile(
     rf"^{_SCHEME}(?:(?P<user>[^:@\s]+):(?P<pw>[^@\s]*)@)?"
     rf"(?P<host>{_HOST}):(?P<port>\d{{1,5}})$"
 )
+_SCHEME_STRIP = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+_HOST_FULL = re.compile(rf"^{_HOST}$")
+
+
+def _is_port(tok: str) -> bool:
+    return tok.isdigit() and 1 <= int(tok) <= 65535
+
+
+def _parse_colon_only(raw: str) -> "Proxy | None":
+    """`host:port:login:password` — the shape a provider dashboard downloads in.
+
+    Read in that order, or as its mirror `login:password:host:port` when the
+    second field is not a port (a password may contain `:`; the trailing fields
+    then join back into it). Returns None, never raises, so a line that fits
+    neither shape is reported once with the full accepted set.
+    """
+    parts = _SCHEME_STRIP.sub("", raw).split(":")
+    if len(parts) < 4:
+        return None
+    host, port, user, pw = parts[0], parts[1], parts[2], ":".join(parts[3:])
+    if _is_port(port) and _HOST_FULL.match(host):
+        return Proxy(host=host, port=int(port), username=user or None, password=pw or None)
+    if _is_port(pw) and _HOST_FULL.match(user):
+        return Proxy(host=user, port=int(pw), username=host or None, password=port or None)
+    return None
 
 
 def pools_dir() -> Path:
@@ -106,13 +138,18 @@ def parse_line(line: str) -> Proxy:
     if not raw:
         raise ConfigError("empty line")
     m = _LINE_RE.match(raw)
-    if not m:
-        raise ConfigError(f"unrecognised proxy line: {raw!r} (want host:port or login:password@host:port)")
-    port = int(m.group("port"))
-    if not 1 <= port <= 65535:
-        raise ConfigError(f"port out of range in {raw!r}: {port}")
-    return Proxy(host=m.group("host"), port=port,
-                 username=m.group("user"), password=m.group("pw"))
+    if m is not None:
+        port = int(m.group("port"))
+        if not 1 <= port <= 65535:
+            raise ConfigError(f"port out of range in {raw!r}: {port}")
+        return Proxy(host=m.group("host"), port=port,
+                     username=m.group("user"), password=m.group("pw"))
+    colon = _parse_colon_only(raw)
+    if colon is not None:
+        return colon
+    raise ConfigError(
+        f"unrecognised proxy line: {raw!r} (want host:port, "
+        f"login:password@host:port or host:port:login:password)")
 
 
 @dataclass

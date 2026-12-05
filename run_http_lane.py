@@ -145,6 +145,15 @@ def cmd_pool(a) -> None:
     if res.invalid:
         print(f"warning: {len(res.invalid)} unparseable line(s) skipped "
               f"(e.g. {res.invalid[0]['text']!r})")
+    if not res.count:
+        # An empty pool is silent otherwise: `create --pool` accepts it, the row
+        # says count=0, and the lane has nothing to rotate to - the campaign then
+        # sends the way it would have with no pool at all.
+        first = f" (e.g. {res.invalid[0]['text']!r})" if res.invalid else ""
+        sys.exit(f"error: no proxies parsed from {a.file} - "
+                 f"{len(res.invalid)} line(s) rejected{first}. "
+                 f"Accepted: host:port, login:password@host:port, "
+                 f"host:port:login:password")
     store.migrate()
     pool = store.upsert_pool(
         a.slug, label=a.label or a.slug, file=str(Path(a.file).resolve()),
