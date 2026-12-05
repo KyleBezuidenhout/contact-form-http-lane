@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 
 from .engine import Engine
 
-_NON_RETRYABLE = {"filtered"}
+_NON_RETRYABLE = {"filtered", "no_form"}
 _BACKOFF_BASE = 60.0
 
 # Captcha tokens are valid ~120s. Caching a solved (kind, sitekey) token for a
@@ -268,25 +268,13 @@ def _captcha_cached(kind: str, sitekey: str, url: str, solver, attempt: int = 0,
             return None, None
 
 
-def _solve_for_url(url, proxy, solver, client, attempt: int = 0) -> dict[str, str]:
-    """Fetch the page, and if a captcha widget is present, solve it (router).
+def _solve_on_page(page, solver, attempt: int = 0) -> dict[str, str]:
+    """Solve the captcha on an ALREADY-FETCHED page, so the probe costs no GET.
 
     Returns ``{kind: token}`` (spec kind names — what the submit builder maps) for
-    the engine. ``client`` is the tick's shared transport (not closed here). Any
-    fetch/solve failure degrades to the empty plan — the lead is never dropped
-    because of a solver hiccup.
+    the engine. Any solve failure degrades to the empty plan — the lead is never
+    dropped because of a solver hiccup.
     """
-    try:
-        from gsa_v2.engine import load_clone
-        clone = load_clone()
-    except Exception:
-        return {}
-    try:
-        page = clone.sender.fetch_page(url, client, proxy=proxy)
-    except Exception:
-        return {}
-    if page.status >= 400:
-        return {}
     kinds = _captcha_kinds(page.html)
     if not kinds or solver is None:
         return {}
@@ -567,20 +555,38 @@ def process_campaign(
         with _lock:
             outcome.attempted += 1
         _capture = _capture_for(url)
+        # A remembered form URL for this host (learned from an earlier lead) is
+        # probed first, so a multi-lead host pays one probe GET instead of a full
+        # contact discovery. A miss costs nothing and is re-learned below.
+        try:
+            hint = store.form_memory_get(lead.get("domain") or store.domain_key(url))
+        except Exception:
+            hint = None
+        # ONE fetch per lead, reused for captcha detection AND the submit. The
+        # probe used to fetch the page and throw it away, then send_lead fetched it
+        # again: 2-10 GETs per lead through a metered pool where 1-5 is enough.
+        # A caller-injected engine is used as-is (its own client/identity/proxy).
+        eng = engine if engine is not None else Engine(
+            client=c, identity=lead_identity, proxy=lead_proxy,
+            max_bytes=max_bytes, prescreen_first=prescreen)
         try:
             message = _render_message(store, campaign, lead)
-            cap_tokens = _solve_for_url(url, lead_proxy, solver, c, attempt) if (c and solver) else {}
-            if engine is not None:
-                try:
-                    res = engine.send(url, message=message, captcha=cap_tokens or None,
-                                      identity=lead_identity, capture=_capture)
-                except TypeError:
-                    res = engine.send(url, message=message, captcha=cap_tokens or None)
+            res = None
+            if prescreen:
+                res = eng.prescreen(url, proxy=lead_proxy)   # None = worth a fetch
+            if res is not None:
+                cap_tokens = {}          # the prescreen already settled the lead
             else:
-                eng = Engine(client=c, identity=lead_identity, proxy=lead_proxy,
-                             max_bytes=max_bytes, prescreen_first=prescreen)
-                res = eng.send(url, message=message, captcha=cap_tokens or None,
-                               capture=_capture)
+                try:
+                    page = eng.fetch(url, proxy=lead_proxy, hint=hint)
+                except Exception as fexc:   # transport failure = the proxy's fault
+                    res, page = eng.failure(url, f"fetch failed: {fexc}"), None
+                else:
+                    cap_tokens = (_solve_on_page(page, solver, attempt)
+                                  if (solver and page.status < 400) else {})
+                    res = eng.send(url, message=message, captcha=cap_tokens or None,
+                                   identity=lead_identity, capture=_capture,
+                                   page=page, proxy=lead_proxy, hint=hint)
         except Exception as exc:                      # keep the tick alive
             with _lock:
                 outcome.errors.append(f"{url}: {exc}")
@@ -595,6 +601,20 @@ def process_campaign(
             try:
                 dom = lead.get("domain") or store.domain_key(url)
                 store.cache_set(dom, _bucket, _bucket)
+            except Exception:
+                pass
+        # Learn the URL that actually held a form, so the next lead on this host
+        # starts there. `candidate` is the followed contact hop; without one the
+        # lead URL itself carried the form. Only a resolved form is remembered —
+        # a no_form/waf page teaches nothing.
+        if store is not None and not getattr(res, "proxy_failed", False):
+            try:
+                if getattr(res, "candidate", None):
+                    store.form_memory_set(lead.get("domain") or store.domain_key(url),
+                                          str(res.candidate))
+                elif (res.sent or getattr(res, "unconfirmed", False)
+                        or _bucket == "captured"):
+                    store.form_memory_set(lead.get("domain") or store.domain_key(url), url)
             except Exception:
                 pass
 
@@ -685,8 +705,12 @@ def process_campaign(
             store.event("capture", f"captured {url} (unarmed — no submit)",
                         campaign_id=int(campaign["id"]))
         elif res.result_code in _NON_RETRYABLE:
+            # `no_form` cannot be fixed by another attempt — the lane would re-GET
+            # the same HTML for the same answer. Settle it with the honest typed
+            # reason so the escalation router can hand it to the browser lane.
             _finalise(store, lead_id, log_id, "skipped", res.result_code, res.detail, ts)
-            store.set_lead_status(lead_id, "skipped", bump_attempts=True)
+            store.set_lead_status(lead_id, "skipped", reason=res.result_code,
+                                  last_result=res.result_code, bump_attempts=True)
             with _lock:
                 outcome.skipped += 1
         else:

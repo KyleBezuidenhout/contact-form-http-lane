@@ -29,16 +29,25 @@ both the router and the UI bucket at the actionable class.
 |---|---|---|
 | `fetch_403` | `fetch http 403` | egress block before HTML → ISP grade → browser |
 | `waf_403` | `submit http 403`, `http 429`, `cloudflare`, `cf-mitigated`, `bot fight`, `asn`, `access denied` | WAF/ASN block → ISP grade → browser |
-| `endpoint_404` | `submit http 404`, `http 405` | wrong/empty action → resolve → retry HTTP |
+| `dead_domain` | `prescreen dead_domain` | DNS fails → settle in one probe (+negative cache) |
+| `endpoint_404` | `submit http 404`, `http 405`, `prescreen unreachable` | wrong/empty action → resolve → retry HTTP |
 | `validation_reject` | `submit http 400`, `json ok=false`, `validation_failed`, `status=error`, `reject marker` | contract reject → field fix → retry HTTP |
 | `json_reject` | `status=spam`, `mail_failed`, `json status=invalid`, `json status=rejected` | XHR reject → retry HTTP |
 | `http_422` | `http 422` | contract reject → retry HTTP |
 | `contract_401` | `http 401`, `http 419`, `http 423` | session/nonce/token → retry HTTP |
-| `transient_5xx` | `http 500/502/503/504`, `submit failed`, `fetch failed` | transient → another proxy |
 | `timeout` | `timeout`, `timed out` | transient → another proxy |
+| `transient_5xx` | `http 500/502/503/504`, `submit failed`, `fetch failed` | transient → another proxy |
 | `captcha` | `captcha`, `recaptcha`, `turnstile` | solved-but-rejected token |
 | `no_form` | `no matching form`, `un-modelled js`, `no form` | HTTP can't see the form → **straight to browser** |
 | `other` | (fallback) | unclassified |
+
+Extraction is literally most-specific-first over `TYPED_REASON_RULES`, so `timeout`
+sits **above** the `transient_5xx` catch-all — `fetch failed: connection timed out`
+must type as `timeout`, not `transient_5xx`. When no literal matches, the
+`http_status` the caller actually saw is the last resort (403/429 → `waf_403`,
+404/405/410 → `endpoint_404`, 400 → `validation_reject`, 401/419/423 →
+`contract_401`, 422 → `http_422`, ≥500 → `transient_5xx`); a fail whose `detail`
+carries no `http NNN` substring and no status still lands in `other`.
 
 ## Live per-lead impact (campaign 6, distinct leads — verified)
 

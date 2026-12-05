@@ -30,8 +30,9 @@ def per_lead_identity(campaign_id: int, lead: dict) -> dict:
 
     Mirrors the browser lane's per-lead identity: the answer is derived from the
     campaign identity config + the lead's own data, with an optional sender-mailbox
-    pool giving each domain a sticky mailbox + `local+<submission_id>@domain`
-    reply-to. Degrades to the campaign identity when nothing per-lead is set.
+    pool giving each domain a sticky mailbox + a reply-to plus-address keyed on the
+    LEAD id (`local+<lead_id>@domain`). Degrades to the campaign identity when
+    nothing per-lead is set.
     """
     fields = dict(lead.get("fields") or {})
     # A raw lead row (not from claim_batch) has no `fields`; load its lead_data.
@@ -65,8 +66,15 @@ def per_lead_identity(campaign_id: int, lead: dict) -> dict:
             dom = store.domain_key(lead.get("url", ""))
             mailbox = _ident.pick_mailbox(pool, dom, sticky=fields.get(_ident.POOL_KEY))
             if mailbox and lead.get("id") is not None:
-                store.set_lead_data(int(lead["id"]), _ident.POOL_KEY, mailbox)
-                out["email"] = mailbox
+                lid = int(lead["id"])
+                # A plus-address keyed on the LEAD id (not the send_logs row id, which
+                # only exists after the POST) is the reply-to: replies come back to
+                # local+<lead>@domain, so each reply is attributable to its lead and
+                # stable across a retry. Without this every reply from a mailbox
+                # landed in one undifferentiated inbox.
+                out["email"] = _ident.plus_address(mailbox, lid)
+                store.set_lead_data(lid, _ident.POOL_KEY, mailbox)
+                store.set_lead_data(lid, _ident.REPLY_KEY, out["email"])
         if out.get("name"):
             parts = str(out["name"]).split()
             out.setdefault("first", parts[0] if parts else "")
@@ -88,19 +96,19 @@ def per_lead_identity(campaign_id: int, lead: dict) -> dict:
         pass
     return out
 
-# Terminal statuses a claim must never re-claim (success + hard/soft terminals).
-_TERMINAL = {
-    "sent", "contacted", "completed", "replied", "skipped", "unconfirmed",
-    "failed", "unreachable", "blocked", "parse_error", "submit_failed",
-    "validation_error", "rate_limited", "server_error", "timeout",
-    "no_contact_page", "no_form",
-}
+# Statuses a claim may pick up — the positive vocabulary, so the query needs no
+# `status NOT IN (...)` list: every other status is terminal and never re-claimed
+# (sent/contacted/completed/replied/skipped/unconfirmed/failed/unreachable/
+# blocked/parse_error/submit_failed/validation_error/rate_limited/server_error/
+# timeout/no_contact_page/no_form). ``ix_leads_due`` (campaign_id, status,
+# next_due_at) indexes exactly this predicate.
+_DUE_STATUSES = ("pending", "retry")
 
 STALE_CLAIM_SECS = 900.0     # 15 min: an in_flight row older than this is orphaned
 
 
 def _excluded() -> str:
-    return ",".join("?" * len(_TERMINAL))
+    return ",".join("?" * len(_DUE_STATUSES))
 
 
 def claim_batch(campaign_id: int, limit: int, *, now_ts: float | None = None,
@@ -112,14 +120,12 @@ def claim_batch(campaign_id: int, limit: int, *, now_ts: float | None = None,
     safe). ``per_domain`` caps same-host claims per batch (per-host pacing).
     """
     ts = now_ts if now_ts is not None else store.now()
-    excluded = tuple(_TERMINAL)
     with store.tx() as c:
         rows = c.execute(
-            "SELECT * FROM leads WHERE campaign_id=? AND status IN ('pending','retry') "
-            f"AND status NOT IN ({_excluded()}) "
+            f"SELECT * FROM leads WHERE campaign_id=? AND status IN ({_excluded()}) "
             "AND (next_due_at IS NULL OR next_due_at<=?) "
             "ORDER BY COALESCE(next_due_at,0), id LIMIT ?",
-            (campaign_id, *excluded, ts, int(limit * 2 if per_domain else limit)),
+            (campaign_id, *_DUE_STATUSES, ts, int(limit * 2 if per_domain else limit)),
         ).fetchall()
         ids: list[int] = []
         seen: dict[str, int] = {}

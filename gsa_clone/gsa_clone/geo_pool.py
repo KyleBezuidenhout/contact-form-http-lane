@@ -15,16 +15,18 @@ lead spins the same person - exactly-once friendly (what would be sent again is
 what was already sent).
 
 Operator pins (fixed values or mapped CSV columns) constrain the pool: pin
-"United States" and the row - hence city/zip/street/phone - comes from a real
-US address; pin a state and it comes from that state; pin a name or phone and
+"United States" (or its ISO/alias spellings "US", "usa", "U.S.A.") and the
+row - hence city/zip/street/phone - comes from a real US address; pin a state
+and it comes from that state; pin a name or phone and
 that pin wins outright while the rest still fits a coherent row. Conflicting
 pins degrade gracefully to the broader filter; a pin always wins for *its own*
 field.
 
 Data (shipped inside the desktop binary, copied into ``gsa_clone/data``):
 
-* ``addresses.txt``          ``country,state,city,postcode,street,phone`` x99,993
-* ``names_alphabetical.txt`` ~20,248 names (flat first/last mix)
+* ``addresses.txt``          ``country,state,city,postcode,street,phone`` x215
+  (excerpt: the desktop file holds 99,993 rows)
+* ``names_alphabetical.txt`` 341 names, flat first/last mix (excerpt of ~20,248)
 * ``domains_pool.txt``       real domains for fallback emails (clean subset)
 * ``us_zip_county.txt``      ``STATE,ZIP,county`` - true county per pool row
 * ``zip_county_fallback.txt`` ``ZIP,county`` - county by ZIP alone, for pool
@@ -243,6 +245,26 @@ _US_STATES = {
 _STATE_NAME_TO_ABBR = {name.lower(): ab for ab, name in _US_STATES.items()}
 
 
+# Countries are written many ways by operators ("US", "usa", "U.S.A.",
+# "United States"); the pool stores ONE canonical spelling, so a country pin has
+# to be normalised or it matches no row at all (and silently voids the state /
+# city / zip pins with it).
+_COUNTRY_ALIASES = {
+    "us": "united states", "usa": "united states", "united states": "united states",
+    "united states of america": "united states", "america": "united states",
+    "uk": "united kingdom", "gb": "united kingdom", "great britain": "united kingdom",
+    "united kingdom": "united kingdom", "ca": "canada", "canada": "canada",
+    "au": "australia", "australia": "australia", "nz": "new zealand",
+    "new zealand": "new zealand", "ie": "ireland", "ireland": "ireland",
+}
+
+
+def _country_key(c: str) -> str:
+    """"US" / "usa" / "U.S.A." / "United States" -> "united states" (pool form)."""
+    v = " ".join((c or "").replace(".", "").lower().split())
+    return _COUNTRY_ALIASES.get(v, v)
+
+
 def _normalise_state(s: str) -> str:
     "\"'texas' / 'Texas' / 'TX' / 'tx' -> 'tx' (pool abbreviation form).\""
     sl = (s or "").strip().lower()
@@ -278,7 +300,7 @@ def _row_pick(campaign_key: str, url: str, *,
     if not pool:
         return ("", "", "", "", "", "")
 
-    c = (country or "").strip().lower() or DEFAULT_COUNTRY.lower()
+    c = _country_key(country or DEFAULT_COUNTRY) or _country_key(DEFAULT_COUNTRY)
     s = (state or "").strip().lower()
     ci = (city or "").strip().lower()
     z = (zip_code or "").strip().lower()
@@ -287,7 +309,7 @@ def _row_pick(campaign_key: str, url: str, *,
     def filt(rows, use_c, use_s, use_ci, use_z):
         out = []
         for r in rows:
-            if use_c and r[0].strip().lower() != c:
+            if use_c and _country_key(r[0]) != c:
                 continue
             if use_s and not _state_matches(r[1], s):
                 continue
@@ -415,7 +437,7 @@ def person_for(campaign_key: str, url: str, *, pins: dict | None = None) -> Pers
     city = clean.get("city") or r_city
     zipc = clean.get("zip") or clean.get("zip code") or r_zip
     street = clean.get("street") or clean.get("address") or r_street
-    is_us = (country.strip().lower() == DEFAULT_COUNTRY.lower())
+    is_us = _country_key(country) == _country_key(DEFAULT_COUNTRY)
     # county: a pin wins; else the REAL county for (state, zip); else blank - a
     # fabricated f"{city} County" is wrong for most cities (Columbus, OH is
     # Franklin; La Mesa, CA is San Diego), so never guess.

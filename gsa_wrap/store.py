@@ -100,6 +100,7 @@ RESULT_CODES = (
     # Written as the send_log/leads result_code for failures so the router + the
     # dashboard can bucket at the actionable class instead of one coarse code.
     "no_form",           # HTTP structurally can't see the form -> browser
+    "dead_domain",       # prescreen DNS fails -> settle, negative-cached
     "waf_403",           # submit 403 / CF / ASN block -> ISP grade, then browser
     "fetch_403",         # landing GET refused pre-HTML -> ISP grade, then browser
     "endpoint_404",      # wrong/empty POST action -> resolve, retry HTTP
@@ -187,6 +188,10 @@ PRESCREEN_TTL: dict[str, float] = {
     "no_form": 7 * 86400.0,
 }
 
+# A remembered contact URL. Long, because the answer is cheap to re-verify: a
+# stale hit costs one probe GET, and a miss falls back to full discovery.
+FORM_MEMORY_TTL = 30 * 86400.0
+
 
 def cache_get(domain: str, *, now_ts: float | None = None) -> dict | None:
     """Return a live (non-expired) prescreen verdict for a domain, else None."""
@@ -218,6 +223,39 @@ def cache_purge(verdict: str | None = None) -> int:
         else:
             cur = c.execute("DELETE FROM lane_cache")
         return int(cur.rowcount)
+
+
+def form_memory_get(domain: str, *, now_ts: float | None = None) -> str | None:
+    """The last contact URL on which ``domain`` actually yielded a form.
+
+    Whole-site key (:func:`domain_key`), so ``www.acme.co.uk`` and ``acme.co.uk``
+    share one memory. Expired entries read as a miss and are re-learned.
+    """
+    d = (domain or "").strip().lower()
+    if not d:
+        return None
+    r = one("SELECT * FROM form_memory WHERE domain=?", (d,))
+    if not r:
+        return None
+    ts = now_ts if now_ts is not None else now()
+    if ts - float(r["updated_at"]) > FORM_MEMORY_TTL:
+        return None
+    return str(r["form_url"] or "") or None
+
+
+def form_memory_set(domain: str, form_url: str, *, now_ts: float | None = None) -> None:
+    """Remember ``form_url`` as the form-bearing URL for ``domain`` (upsert)."""
+    d = (domain or "").strip().lower()
+    u = str(form_url or "").strip()
+    if not d or not u:
+        return
+    with tx() as c:
+        c.execute(
+            "INSERT INTO form_memory(domain, form_url, updated_at) VALUES (?,?,?) "
+            "ON CONFLICT(domain) DO UPDATE SET form_url=excluded.form_url, "
+            "updated_at=excluded.updated_at",
+            (d, u, now_ts if now_ts is not None else now()),
+        )
 
 
 def proxy_grade_get(proxy_key: str) -> str:
@@ -732,6 +770,20 @@ MIGRATIONS: list[tuple[int, list[str]]] = [
         # is required before any real domain is submitted to. Default off so a
         # stray Start can never re-spam a list that was already contacted by hand.
         "ALTER TABLE campaigns ADD COLUMN arm INTEGER NOT NULL DEFAULT 0",
+    ]),
+    (14, [
+        # Lane A form memory: the URL that last yielded a *form* on a domain, so a
+        # second lead on the same host probes there first instead of re-running the
+        # whole contact discovery (up to _PROBE_MAX GETs) to the same answer. A
+        # path, not a whole page: one working contact URL serves every lead on the
+        # host, and a site that moves it self-heals on the next miss (TTL'd).
+        """
+        CREATE TABLE IF NOT EXISTS form_memory (
+            domain TEXT PRIMARY KEY,
+            form_url TEXT NOT NULL,
+            updated_at REAL NOT NULL
+        )
+        """,
     ]),
 ]
 
@@ -1572,8 +1624,9 @@ def outcome_breakdown(campaign_id: int) -> dict:
 # router + dashboard treat these as first-class; `_TYPED_RESULT_CODES` mirrors the
 # frozen map in reference_test/TYPED-REASONS.md (never includes sent/unconfirmed).
 _TYPED_RESULT_CODES = frozenset({
-    "no_form", "waf_403", "fetch_403", "endpoint_404", "validation_reject",
-    "json_reject", "http_422", "contract_401", "transient_5xx", "captcha", "other",
+    "no_form", "dead_domain", "waf_403", "fetch_403", "endpoint_404",
+    "validation_reject", "json_reject", "http_422", "contract_401",
+    "transient_5xx", "captcha", "other",
 })
 
 

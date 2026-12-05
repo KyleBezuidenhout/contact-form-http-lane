@@ -83,6 +83,13 @@ class EngineResult:
     # Typed sub-reason for the escalation router + dashboard (see sender.TYPED_REASON_RULES).
     typed_reason: str | None = None
     bucket: str | None = None
+    # The URL that actually held the form (the followed contact hop when the
+    # landing had none). The runner persists it as the host's form memory, so
+    # without it the hint always pointed back at the formless landing page.
+    candidate: str | None = None
+    # Resolved form action the POST was built against (null when the loose/JS
+    # recovery was used) — the raw "where did the form post to" fact.
+    form_action: str | None = None
     bytes_read: int = 0
 
 
@@ -129,16 +136,42 @@ class Engine:
                 pass
             self._client = None
 
+    def prescreen(self, url: str, *, proxy: str | None = None, timeout: float = 8.0):
+        """Cheap DNS+HEAD gate for ``url`` (None when the host is worth a fetch)."""
+        return self._sender.prescreen(url, self._ensure_client(), ua=self.ua,
+                                      proxy=self.proxy if proxy is None else proxy,
+                                      timeout=timeout)
+
+    def fetch(self, url: str, *, proxy: str | None = None,
+              follow_contact_link: bool = True, hint: str | None = None):
+        """One GET (plus contact hop). Returns the clone's ``Page``, which the
+        caller can reuse for the submit so the page is fetched exactly once.
+
+        ``hint`` is a remembered form-bearing URL for this host, probed first.
+        """
+        return self._sender.fetch_page(
+            url, self._ensure_client(), ua=self.ua,
+            proxy=self.proxy if proxy is None else proxy,
+            follow_contact_link=follow_contact_link, max_bytes=self.max_bytes,
+            hint_path=hint)
+
+    def failure(self, url: str, detail: str):
+        """A transport-failure result (FAILED + ``proxy_failed``), shaped exactly
+        like send_lead's own so a failed *fetch* still bans the proxy."""
+        return self._sender._verdict(url, self._status.FAILED, detail, proxy_failed=True)
+
     def send(self, url: str, *, message: str | None = None,
              captcha: dict[str, str] | None = None,
              identity: dict | None = None,
-             capture: bool = False) -> EngineResult:
+             capture: bool = False,
+             page=None, proxy: str | None = None, hint: str | None = None) -> EngineResult:
         r = self._sender.send_lead(
             url, self._ensure_client(),
             identity=identity or self.identity, message=message, captcha=captcha,
-            ua=self.ua, proxy=self.proxy, timeout=self.timeout,
+            ua=self.ua, proxy=self.proxy if proxy is None else proxy,
+            timeout=self.timeout,
             max_bytes=self.max_bytes, prescreen_first=self.prescreen_first,
-            capture=capture,
+            capture=capture, page=page, hint_path=hint,
         )
         code = _RESULT_CODE_BY_BIT_NAME.get(
             next((n for n in _RESULT_CODE_BY_BIT_NAME if getattr(self._status, n, None) == r.bit), ""),
@@ -163,4 +196,6 @@ class Engine:
                             unconfirmed=unconfirmed,
                             typed_reason=typed,
                             bucket=getattr(r, "bucket", None),
+                            candidate=getattr(r, "candidate", None),
+                            form_action=getattr(r, "form_action", None),
                             bytes_read=getattr(r, "bytes_read", 0))

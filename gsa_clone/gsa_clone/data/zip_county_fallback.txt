@@ -1,0 +1,200 @@
+01103,Hampden
+01608,Worcester
+01852,Middlesex
+02108,Suffolk
+02139,Middlesex
+02886,Kent
+02903,Providence
+03101,Hillsborough
+04101,Cumberland
+04401,Penobscot
+05401,Chittenden
+05701,Rutland
+06103,Hartford
+06510,New Haven
+06604,Fairfield
+06901,Fairfield
+10001,New York
+10701,Westchester
+11201,Kings
+11354,Queens
+12207,Albany
+13202,Onondaga
+14202,Erie
+14604,Monroe
+15222,Allegheny
+16501,Erie
+17101,Dauphin
+18101,Lehigh
+19102,Philadelphia
+19801,New Castle
+19901,Kent
+20001,District of Columbia
+20850,Montgomery
+21202,Baltimore City
+21401,Anne Arundel
+21701,Frederick
+25301,Kanawha
+25701,Cabell
+27101,Forsyth
+27401,Guilford
+27601,Wake
+27701,Durham
+28202,Mecklenburg
+29201,Richland
+29306,Spartanburg
+29401,Charleston
+29601,Greenville
+30303,Fulton
+30901,Richmond
+31201,Bibb
+31401,Chatham
+31901,Muscogee
+32202,Duval
+32301,Leon
+32801,Orange
+33101,Miami-Dade
+33301,Broward
+33602,Hillsborough
+33701,Pinellas
+35203,Jefferson
+35801,Madison
+36104,Montgomery
+36602,Mobile
+37201,Davidson
+37402,Hamilton
+37902,Knox
+38103,Shelby
+39201,Hinds
+39401,Forrest
+39501,Harrison
+39530,Harrison
+40202,Jefferson
+40507,Fayette
+42101,Warren
+42301,Daviess
+43215,Franklin
+43604,Lucas
+44115,Cuyahoga
+44308,Summit
+45202,Hamilton
+45402,Montgomery
+46204,Marion
+46601,St. Joseph
+46802,Allen
+47708,Vanderburgh
+48104,Washtenaw
+48226,Wayne
+48502,Genesee
+48933,Ingham
+49503,Kent
+50309,Polk
+51101,Woodbury
+52401,Linn
+52801,Scott
+53140,Kenosha
+53202,Milwaukee
+53703,Dane
+54301,Brown
+55102,Ramsey
+55401,Hennepin
+55802,St. Louis
+55901,Olmsted
+57104,Minnehaha
+57701,Pennington
+58102,Cass
+58501,Burleigh
+59101,Yellowstone
+59802,Missoula
+60505,Kane
+60540,DuPage
+60601,Cook
+61101,Winnebago
+62701,Sangamon
+63101,St. Louis City
+64106,Jackson
+65201,Boone
+65806,Greene
+66044,Douglas
+66210,Johnson
+66603,Shawnee
+67202,Sedgwick
+68005,Sarpy
+68102,Douglas
+68508,Lancaster
+68801,Hall
+70112,Orleans
+70501,Lafayette
+70801,East Baton Rouge
+71101,Caddo
+72201,Pulaski
+72701,Washington
+72764,Washington
+72901,Sebastian
+73069,Cleveland
+73102,Oklahoma
+73501,Comanche
+74103,Tulsa
+75024,Collin
+75201,Dallas
+76010,Tarrant
+76102,Tarrant
+77002,Harris
+78040,Webb
+78205,Bexar
+78401,Nueces
+78701,Travis
+79901,El Paso
+80012,Arapahoe
+80202,Denver
+80302,Boulder
+80521,Larimer
+80903,El Paso
+82001,Laramie
+82601,Natrona
+83201,Bonneville
+83642,Ada
+83651,Canyon
+83702,Ada
+84101,Salt Lake
+84401,Weber
+84601,Utah
+84770,Washington
+85004,Maricopa
+85201,Maricopa
+85251,Maricopa
+85701,Pima
+86001,Coconino
+87102,Bernalillo
+87124,Sandoval
+87501,Santa Fe
+88001,Dona Ana
+89011,Clark
+89101,Clark
+89501,Washoe
+89701,Carson City
+90012,Los Angeles
+90017,Los Angeles
+90802,Los Angeles
+92101,San Diego
+93301,Kern
+93721,Fresno
+94103,San Francisco
+94612,Alameda
+95110,Santa Clara
+95814,Sacramento
+96720,Hawaii
+96734,Honolulu
+96813,Honolulu
+97204,Multnomah
+97301,Marion
+97401,Lane
+97701,Deschutes
+98004,King
+98101,King
+98402,Pierce
+98660,Clark
+99201,Spokane
+99501,Anchorage
+99701,Fairbanks North Star
+99801,Juneau

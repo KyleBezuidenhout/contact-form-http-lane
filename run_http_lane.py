@@ -61,6 +61,7 @@ from gsa_wrap import store                      # noqa: E402
 from gsa_wrap import arm as arm_mod             # noqa: E402
 from gsa_wrap import proxies as proxies_mod     # noqa: E402
 from gsa_wrap import http_lane                  # noqa: E402
+from gsa_wrap import settle as settle_mod       # noqa: E402
 
 MESSAGE_TOKEN = "{{message}}"
 
@@ -188,6 +189,7 @@ def cmd_run(a) -> None:
     totals = {"attempted": 0, "sent": 0, "unconfirmed": 0, "failed": 0,
               "skipped": 0, "captured": 0}
     ticks = 0
+    last_settle = 0.0
     while True:
         out = http_lane.drain(
             cid, limit=a.limit, submit=True, solve_captcha=not a.no_captcha,
@@ -205,6 +207,12 @@ def cmd_run(a) -> None:
             break
         if _pending_remaining(cid) <= 0 and int(out.get("claimed", 0) or 0) == 0:
             break
+        if a.settle_every and time.time() - last_settle >= a.settle_every:
+            last_settle = time.time()
+            res = settle_mod.poll(campaign=cid)
+            print(f"[settle] scanned={res['scanned']} settled={res['settled']} "
+                  f"ambiguous={res['ambiguous']}"
+                  + (f" errors={res['errors']}" if res.get("errors") else ""))
         if out.get("reason") in ("window_closed", "global_cap"):
             print(f"[run] stopping: {out['reason']}")
             break
@@ -227,6 +235,19 @@ def cmd_status(a) -> None:
 def cmd_health(a) -> None:
     store.migrate()
     print(json.dumps(http_lane.health(), indent=2, default=str))
+
+
+def cmd_settle(a) -> None:
+    """Confirm `unconfirmed` sends from the mailbox their reply-to landed in.
+
+    Runs standalone (`settle`) or on a cadence inside `run --settle N`. Matches
+    on the per-lead plus-address the lane wrote into the form; a match is real
+    delivery proof, so the row moves to `replied` with no second POST.
+    """
+    c = _campaign(a.campaign)
+    store.migrate()
+    print(json.dumps(settle_mod.poll(campaign=int(c["id"]), limit=a.limit),
+                     indent=2, default=str))
 
 
 # --------------------------------------------------------------------------- #
@@ -283,8 +304,15 @@ def main(argv=None) -> None:
                    help="cap same-host claims per tick (per-host pacing)")
     p.add_argument("--no-captcha", action="store_true", help="never spend a captcha solve")
     p.add_argument("--once", action="store_true", help="one tick only")
+    p.add_argument("--settle", type=float, default=0.0, dest="settle_every",
+                   help="seconds between IMAP settles (0=off; needs SETTLE_IMAP_*)")
     p.add_argument("--sleep", type=float, default=1.0, help="seconds between ticks")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("settle", help="confirm unconfirmed sends from the sender mailbox (IMAP)")
+    p.add_argument("--campaign", required=True)
+    p.add_argument("--limit", type=int, default=500, help="messages to scan")
+    p.set_defaults(func=cmd_settle)
 
     p = sub.add_parser("status", help="counters + outcome breakdown")
     p.add_argument("--campaign", required=True)

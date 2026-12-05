@@ -84,6 +84,11 @@ class Page:
     status: int = 200
     bytes_read: int = 0
     truncated: bool = False
+    # The winning form, once resolved (``parsed`` says whether it was), so a
+    # caller that hands this Page back to :func:`send_lead` never re-parses the
+    # same HTML — a full parse of a body-sized page used to run 3-4x per lead.
+    win: object | None = None
+    parsed: bool = False
 
 
 def _verdict(url: str, bit: int, detail: str, **kw) -> SendResult:
@@ -112,16 +117,16 @@ def _typed(res: SendResult) -> SendResult:
 # FROZEN mapping (reference_test/TYPED-REASONS.md). Extraction order matters:
 # most-specific literal first. Anything unmatched -> ``other`` (routes as unknown).
 # ---------------------------------------------------------------------------
-_KEYWORDS_ONLY = ("no matching form", "un-modelled js", "submit failed", "fetch failed")
-
 TYPED_REASON_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # WAF / egress-grade block (403/429/ASN) — retry on ISP, then browser.
     # 'fetch http 403' IS a block (the landing GET was refused); 'prescreen' is not.
     ("fetch_403",  ("fetch http 403",)),
     ("waf_403",    ("submit http 403", "http 429", "cloudflare", "cf-mitigated",
                     "bot fight", "asn", "access denied")),
+    # A prescreen block names itself; without this it fell through to ``other``.
+    ("dead_domain", ("prescreen dead_domain",)),
     # Endpoint resolution (wrong/empty action) — retry HTTP after resolve.
-    ("endpoint_404", ("submit http 404", "http 405")),
+    ("endpoint_404", ("submit http 404", "http 405", "prescreen unreachable")),
     # Server-side contract reject — retry HTTP after a field/contract fix.
     ("validation_reject", ("submit http 400", "json ok=false", "validation_failed",
                            "status=error", "reject marker")),
@@ -130,13 +135,17 @@ TYPED_REASON_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("http_422",          ("http 422",)),
     # Auth / too-many / locked (session/token contract).
     ("contract_401", ("http 401", "http 419", "http 423")),
-    # Transient — another proxy.
-    ("transient_5xx", ("http 500", "http 502", "http 503", "http 504", "submit failed",
-                       "fetch failed")),
-    # Transport / timeouts.
+    # CAUSE before the generic transport needles: 'fetch failed: connection timed
+    # out' names a timeout, yet the old order matched the bare 'fetch failed' and
+    # typed it transient_5xx. ``timeout`` now wins; the bare needles stay LAST as
+    # the transport catch-all (both classes route to another proxy, so only the
+    # reported class — and the L6 hand-off metric — changes).
     ("timeout", ("timeout", "timed out")),
     # Captcha solved but the POST was then rejected (token stale/score).
     ("captcha", ("captcha", "recaptcha", "turnstile")),
+    # Transient / generic transport — another proxy.
+    ("transient_5xx", ("http 500", "http 502", "http 503", "http 504", "submit failed",
+                       "fetch failed")),
     # Highest-impact class: HTTP structurally cannot see/route the form ->
     # straight to the browser. The two keyword parts cover both result_codes.
     ("no_form",   ("no matching form", "un-modelled js", "no form")),
@@ -148,13 +157,31 @@ def typed_reason_for(result_code: str, detail: str, http_status: int | None = No
 
     Kept identical in spirit to ``reference_test/TYPED-REASONS.md`` (the frozen
     map). :func:`record_type` uses the same rules on the assembled ``detail``.
+
+    Literal needles run first (most-specific-first, per the frozen map). When the
+    detail carries no recognisable literal, the ``http_status`` the caller
+    actually saw is the last resort — the parameter used to be accepted and
+    ignored, so a fail whose ``detail`` had no ``http NNN`` substring (a solvers
+    exception, a bare transport string) landed in ``other`` even though the
+    response code was known.
     """
     d = (detail or "").lower()
     for name, needles in TYPED_REASON_RULES:
         if any(nd in d for nd in needles):
             return name
-    if result_code in ("failed_unknown", "field_not_found") and not d:
-        return "other"
+    if http_status:
+        if http_status in (403, 429):
+            return "waf_403"
+        if http_status in (404, 405, 410):
+            return "endpoint_404"
+        if http_status == 400:
+            return "validation_reject"
+        if http_status in (401, 419, 423):
+            return "contract_401"
+        if http_status == 422:
+            return "http_422"
+        if http_status >= 500:
+            return "transient_5xx"
     return "other"
 
 
@@ -457,6 +484,7 @@ def fetch_page(
     timeout: float = DEFAULT_FETCH_TIMEOUT,
     follow_contact_link: bool = True,
     max_bytes: int | None = None,
+    hint_path: str | None = None,
 ) -> Page:
     """Fetch ``url`` and a contact page if the form is not on the landing page.
 
@@ -503,6 +531,19 @@ def fetch_page(
             if path not in tried:
                 tried.add(path)
                 urls.append(path)
+        # A remembered form URL for this host (previous lead) goes FIRST: it is the
+        # one probe most likely to hold the form, so the common multi-lead host
+        # costs one GET instead of up to _PROBE_MAX.
+        if hint_path:
+            try:
+                hurl = discovery.normalise(hint_path, base) if not hint_path.startswith(
+                    ("http://", "https://")) else hint_path
+            except Exception:
+                hurl = ""
+            if (hurl and hurl != base and hurl not in tried
+                    and urlsplit(hurl).netloc == urlsplit(base).netloc):
+                tried.add(hurl)
+                urls.insert(0, hurl)
         fallback = None  # first loadable contact page with no <form>
         for furl in urls[:_PROBE_MAX]:
             try:
@@ -530,9 +571,21 @@ def fetch_page(
     if html:
         return Page(url=base, html=html, platform=_platform_of(html, base),
                     candidate=candidate, status=best_status, bytes_read=best_bytes,
-                    truncated=resp.truncated)
+                    truncated=resp.truncated, win=win, parsed=True)
     return Page(url=base, html=resp.text, status=resp.status, bytes_read=resp.bytes_read,
                 truncated=resp.truncated)
+
+
+def _page_winner(page: Page):
+    """The winning form for ``page``, reusing the one :func:`fetch_page` resolved.
+
+    Parsing the same body a second (third, fourth) time to ask the same question
+    was pure repeated work on the hot path; only a Page built by hand parses."""
+    if page.parsed:
+        return page.win
+    if not page.html:
+        return None
+    return forms.winner(forms.parse(page.html))
 
 
 def _contact_guesses(base: str) -> list[str]:
@@ -561,6 +614,17 @@ _CONFIRM_MARKERS: tuple[str, ...] = (
     # broad real-world confirmations (WordPress/Duda/etc. thanks pages)
     "success", "received", "submission", "we'll contact", "we will contact", "we'll get back",
     "we will reply", "your enquiry", "your inquiry", "have your message", "your request",
+)
+# Unambiguous confirmations: an explicit object ("your message …") or a
+# localised thanks. These do not occur in a site's static chrome and are not part
+# of a message echo, so they win outright over any error marker (a real thanks
+# page still ships 'required' in its error CSS).
+_CONFIRM_STRONG: tuple[str, ...] = (
+    "your message has been sent", "message has been sent", "has been sent",
+    "successfully sent", "successfully submitted", "message sent",
+    "thank you for", "thanks for", "thank you!", "thanks!",
+    "we'll be in touch", "we will be in touch", "get back to you",
+    "message envoye", "gracias", "danke", "merci", "enviado",
 )
 # A success page that is really an unresolved captcha / error. 'strong' markers
 # are unambiguous rejections; 'weak' ones ('required field') only fail when an
@@ -611,13 +675,15 @@ def classify_submission(body: str, status: int, *, success_url: str | None = Non
                         content_type: str = "") -> tuple[str, str]:
     """Three-way verdict for a submit response: ``"sent" | "unconfirmed" | "failed"``.
 
-    Returns ``(verdict, evidence)``. Order matters:
-      1. a positive confirmation wins outright (a success page still carries
-         'required' in its error CSS),
+    Returns ``(verdict, evidence)``. Order matters, and it is fail-closed:
+      1. an UNAMBIGUOUS confirmation wins outright (a real thanks page still
+         carries 'required' in its error CSS),
       2. an explicit reject the server told us about (a "not sent"/anti-spam/mail
-         failure line, or an error container + weak marker) → ``failed``: retry,
-      3. a redirect to a thanks URL → ``sent``,
-      4. otherwise a bare 2xx with no marker → ``unconfirmed``: the POST was
+         failure line) → ``failed``: retry,
+      3. a strong fail marker, or an error container + weak marker → ``failed``,
+      4. a weak/broad marker ('success', 'received', echoed text) → ``sent``,
+      5. a redirect to a thanks URL → ``sent``,
+      6. otherwise a bare 2xx with no marker → ``unconfirmed``: the POST was
          accepted but the site never confirmed. Could have landed (no thanks page)
          or silently dropped; the caller settles it terminal so a real business is
          never double-submitted. Scripts/styles are stripped first so inline JS
@@ -651,11 +717,17 @@ def classify_submission(body: str, status: int, *, success_url: str | None = Non
             return "unconfirmed", f"json no-status (http {status})"
     text = _visible_text(raw)
     low = text.lower()
-    for good in _CONFIRM_MARKERS:
+    # PASS 1 — an UNAMBIGUOUS confirmation wins outright (a real thanks page still
+    # carries 'required' in its error CSS, so this must run before the fail scan).
+    for good in _CONFIRM_STRONG:
         if good in low:
             return "sent", f"confirmation: {good!r}"
     has_error_box = bool(_ERROR_CONTAINER_RE.search(text))
-    # an explicit reject line the server actually emitted -> real failure, retry.
+    # PASS 2 — an explicit reject line the server actually emitted -> real failure.
+    # This runs BEFORE the *weak* markers (pass 4). The old order returned 'sent'
+    # on the first marker of any kind, so a page that merely ECHOES the submitted
+    # message (hence contains 'thanks'/'received') while also saying "message was
+    # not sent" was recorded as a verified send. Fail-closed: the reject wins.
     if _REJECT_RE.search(low):
         m = _REJECT_RE.search(low)
         return "failed", f"reject marker: {m.group(0)[:32]!r}"
@@ -666,6 +738,11 @@ def classify_submission(body: str, status: int, *, success_url: str | None = Non
         for bad in _FAIL_MARKERS:
             if bad in low:
                 return "failed", f"error container + {bad!r}"
+    # PASS 4 — the weak/broad markers (echo-prone): a bare 'success'/'received' is
+    # only trusted once no reject/error signal fired above.
+    for good in _CONFIRM_MARKERS:
+        if good in low:
+            return "sent", f"confirmation: {good!r}"
     if success_url and any(k in (success_url or "").lower()
                            for k in ("/thank", "success", "sent", "/confirm")):
         return "sent", "success URL"
@@ -747,7 +824,8 @@ def prescreen(url: str, client, *, ua: str | None = None, proxy: str | None = No
     Only *definitive* failures block a lead, so a flaky probe never drops a live
     site (many hosts 403/ignore HEAD yet serve GET fine):
       1. DNS resolve  -> dead_domain (skipped for literal IPs / localhost)
-      2. HEAD request -> unreachable only on an explicit 4xx/5xx; a HEAD
+      2. HEAD request -> unreachable only on an explicit 404/410 (after one cheap
+         contact-path GET also fails) or an explicit 5xx; a HEAD 403/405 or a HEAD
          transport error/timeout is INCONCLUSIVE and falls through to the fetch.
     A pass (or inconclusive probe) returns ``None``; a block returns SendResult
     carrying ``bucket``.
@@ -764,11 +842,24 @@ def prescreen(url: str, client, *, ua: str | None = None, proxy: str | None = No
     except wire.TransportError:
         return None  # HEAD unsupported/blocked here — let the GET decide
     # Only a *definitive* not-found blocks the lead. Many live hosts answer the
-    # bare HEAD with 403/405 (method not allowed) or a transient 5xx via a flaky
-    # proxy while serving GET fine; treating any >=400 as unreachable dropped
-    # live sites AND wrote them to the negative-cache, so later ticks skipped
-    # them without ever fetching. Fall those through to the GET instead.
+    # bare HEAD with 403/405 (method not allowed) while serving GET fine, so a
+    # blanket >=400 dropped live sites AND wrote them to the negative-cache, which
+    # made later ticks skip them without ever fetching. Fall those through.
     if resp.status in (404, 410):
+        # A 404 landing is often a bad PATH, not a dead host — the contact hop
+        # exists for exactly this. Try ONE cheap contact guess before writing the
+        # domain off (bounds the extra egress to a single GET, and only on 4xx).
+        for guess in _contact_guesses(url)[:1]:
+            try:
+                sub = client.get(guess, proxy=proxy, timeout=timeout, ua=ua,
+                                 capture_until=_BODY_END)
+            except wire.TransportError:
+                break
+            if sub.status < 400:
+                return None  # a real page answers there: let the full fetch run
+    # 404/410 (no contact page either) or an explicit 5xx: definitive, so the
+    # caller may settle it in one probe. 403/405 stay inconclusive (HEAD quirk).
+    if resp.status in (404, 410) or resp.status >= 500:
         return SendResult(url=url, bit=status.FAILED, status_text=status.render(status.FAILED),
                           detail=f"prescreen unreachable: http {resp.status}",
                           http_status=resp.status, bucket="unreachable")
@@ -824,6 +915,8 @@ def send_lead(
     prescreen_first: bool = False,
     max_bytes: int | None = DEFAULT_MAX_BYTES,
     capture: bool = False,
+    page: Page | None = None,
+    hint_path: str | None = None,
 ) -> SendResult:
     """Fetch ``url``, find its form, submit it, and return a status bit.
 
@@ -834,23 +927,30 @@ def send_lead(
     but nothing is submitted — used by the send gate while a campaign is unarmed
     so real businesses are only touched when asked. Returns ``FORM_FOUND``.
 
+    ``page`` is an ALREADY-FETCHED page (from :func:`fetch_page`) to submit
+    against instead of fetching again — the caller then does one GET per lead for
+    captcha detection *and* the submit, and both see the same reference. The
+    prescreen is skipped for a caller-supplied page (the caller already probed).
+
     ``fetch_timeout`` bounds each GET (landing + contact hop); it defaults to
     ``DEFAULT_FETCH_TIMEOUT``. ``timeout`` is the SUBMIT POST's budget (longer,
     to absorb a captcha-solve + redirect). Keeping them separate stops a hung
     GET from eating two minutes of a worker thread.
     """
-    if fetch_timeout is None:
-        fetch_timeout = DEFAULT_FETCH_TIMEOUT
-    if prescreen_first:
-        pre = prescreen(url, client, ua=ua, proxy=proxy, timeout=8.0)
-        if pre is not None:
-            return pre
-    mb = DEFAULT_MAX_BYTES if max_bytes is None else max_bytes  # None=default, 0=off
-    try:
-        page = fetch_page(url, client, ua=ua, proxy=proxy, timeout=fetch_timeout,
-                          follow_contact_link=follow_contact_link, max_bytes=mb)
-    except wire.TransportError as exc:
-        return _verdict(url, status.FAILED, f"fetch failed: {exc}", proxy_failed=True)
+    if page is None:
+        if fetch_timeout is None:
+            fetch_timeout = DEFAULT_FETCH_TIMEOUT
+        if prescreen_first:
+            pre = prescreen(url, client, ua=ua, proxy=proxy, timeout=8.0)
+            if pre is not None:
+                return pre
+        mb = DEFAULT_MAX_BYTES if max_bytes is None else max_bytes  # None=default, 0=off
+        try:
+            page = fetch_page(url, client, ua=ua, proxy=proxy, timeout=fetch_timeout,
+                              follow_contact_link=follow_contact_link, max_bytes=mb,
+                              hint_path=hint_path)
+        except wire.TransportError as exc:
+            return _verdict(url, status.FAILED, f"fetch failed: {exc}", proxy_failed=True)
 
     _bytes = getattr(page, "bytes_read", 0)
 
@@ -860,13 +960,13 @@ def send_lead(
     # A landing 5xx (a WAF/flaky edge) with no fallback page: surface it. But when
     # ``fetch_page`` recovered a form from the contact hop the page is usable, so
     # only bail when there is neither HTML worth parsing nor a found form.
-    if page.status >= 400 and (not page.html or forms.winner(forms.parse(page.html)) is None):
+    if page.status >= 400 and (not page.html or _page_winner(page) is None):
         return _verdict(url, status.FAILED, f"fetch http {page.status}", http_status=page.status)
 
     html = page.html
     base = page.url
     candidate = page.candidate
-    win = forms.winner(forms.parse(html))
+    win = _page_winner(page)
     react_mode = False
 
     if win is None:

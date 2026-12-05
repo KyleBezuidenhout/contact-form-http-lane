@@ -106,6 +106,8 @@ REASONS: dict[str, dict] = {
     "already":        {"label": "Already in the campaign",              "cat": "warn"},
     "filtered":       {"label": "Filtered out by list rules",           "cat": "warn"},
     "manual":         {"label": "Set manually",                         "cat": "warn"},
+    "imap_confirm":   {"label": "Mailbox confirmed the unconfirmed send", "cat": "ok"},
+    "imap_reply":     {"label": "Reply landed in the sender mailbox",   "cat": "ok"},
     "dryrun":         {"label": "Dry run (not submitted)",              "cat": "warn"},
 }
 
