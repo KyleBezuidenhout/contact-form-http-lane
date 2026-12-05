@@ -28,11 +28,14 @@ from . import store
 def per_lead_identity(campaign_id: int, lead: dict) -> dict:
     """Per-lead identity dict for the HTTP engine (Phase 5).
 
-    Mirrors the browser lane's per-lead identity: the answer is derived from the
-    campaign identity config + the lead's own data, with an optional sender-mailbox
-    pool giving each domain a sticky mailbox + `local+<submission_id>@domain`
-    reply-to. Degrades to the campaign identity when nothing per-lead is set.
+    The field + alias + campaign-identity walk is the browser lane's
+    :func:`lane_b_identity.base_identity` (reused, not copied), with an optional
+    sender-mailbox pool giving each domain a sticky mailbox + a reply-to
+    plus-address keyed on the LEAD id (`local+<lead_id>@domain`), then the random
+    identity fills whatever the operator left unset. Degrades to the campaign
+    identity when nothing per-lead is set.
     """
+    from . import lane_b_identity as _ident
     fields = dict(lead.get("fields") or {})
     # A raw lead row (not from claim_batch) has no `fields`; load its lead_data.
     if not fields and lead.get("id") is not None:
@@ -40,33 +43,27 @@ def per_lead_identity(campaign_id: int, lead: dict) -> dict:
             fields = store.lead_data(int(lead["id"]))
         except Exception:
             fields = {}
-    out: dict[str, str] = {k: str(fields[k]) for k in
-                           ("name", "first", "last", "email", "phone", "company")
-                           if fields.get(k)}
-    try:
-        for r in store.list_identity(campaign_id):
-            field = str(r.get("field") or "").strip().lower()
-            if not field or int(r.get("manual") or 0):
-                continue
-            mode = str(r.get("mode") or "")
-            if mode == "fixed" and str(r.get("value") or "") != "":
-                out[field] = str(r["value"])
-            elif mode == "map":
-                col = str(r.get("column_name") or "")
-                if col and col in fields:
-                    out[field] = str(fields[col])
-    except Exception:
-        pass
+    # Shared walk — including the CSV-header aliases ("Company Name" -> company,
+    # "E-Mail" -> email). A second hand-rolled copy here silently dropped those,
+    # so a company column never reached the form and the random identity below
+    # masked it with a generated company.
+    out: dict[str, str] = dict(_ident.base_identity(campaign_id, lead))
     # sticky sender mailbox + plus-address reply-to (if a pool is configured)
     try:
-        from . import lane_b_identity as _ident
         pool = _ident.get_pool(campaign_id)
         if pool:
             dom = store.domain_key(lead.get("url", ""))
             mailbox = _ident.pick_mailbox(pool, dom, sticky=fields.get(_ident.POOL_KEY))
             if mailbox and lead.get("id") is not None:
-                store.set_lead_data(int(lead["id"]), _ident.POOL_KEY, mailbox)
-                out["email"] = mailbox
+                lid = int(lead["id"])
+                # A plus-address keyed on the LEAD id (not the send_logs row id, which
+                # only exists after the POST) is the reply-to: replies come back to
+                # local+<lead>@domain, so each reply is attributable to its lead and
+                # stable across a retry. Without this every reply from a mailbox
+                # landed in one undifferentiated inbox.
+                out["email"] = _ident.plus_address(mailbox, lid)
+                store.set_lead_data(lid, _ident.POOL_KEY, mailbox)
+                store.set_lead_data(lid, _ident.REPLY_KEY, out["email"])
         if out.get("name"):
             parts = str(out["name"]).split()
             out.setdefault("first", parts[0] if parts else "")
@@ -88,19 +85,20 @@ def per_lead_identity(campaign_id: int, lead: dict) -> dict:
         pass
     return out
 
-# Terminal statuses a claim must never re-claim (success + hard/soft terminals).
-_TERMINAL = {
-    "sent", "contacted", "completed", "replied", "skipped", "unconfirmed",
-    "failed", "unreachable", "blocked", "parse_error", "submit_failed",
-    "validation_error", "rate_limited", "server_error", "timeout",
-    "no_contact_page", "no_form",
-}
+# Statuses a claim may pick up — the positive vocabulary, so the query needs no
+# `status NOT IN (...)` list: every other status is terminal and never re-claimed
+# (sent/contacted/completed/replied/skipped/unconfirmed/failed/unreachable/
+# blocked/parse_error/submit_failed/validation_error/rate_limited/server_error/
+# timeout/no_contact_page/no_form). ``ix_leads_due`` (campaign_id, status,
+# next_due_at) indexes exactly this predicate. Canonical set lives in the store so
+# the plain due-queue read cannot drift from it.
+_DUE_STATUSES: tuple[str, ...] = store.DUE_STATUSES
 
 STALE_CLAIM_SECS = 900.0     # 15 min: an in_flight row older than this is orphaned
 
 
 def _excluded() -> str:
-    return ",".join("?" * len(_TERMINAL))
+    return ",".join("?" * len(_DUE_STATUSES))
 
 
 def claim_batch(campaign_id: int, limit: int, *, now_ts: float | None = None,
@@ -112,37 +110,33 @@ def claim_batch(campaign_id: int, limit: int, *, now_ts: float | None = None,
     safe). ``per_domain`` caps same-host claims per batch (per-host pacing).
     """
     ts = now_ts if now_ts is not None else store.now()
-    excluded = tuple(_TERMINAL)
     with store.tx() as c:
         rows = c.execute(
-            "SELECT * FROM leads WHERE campaign_id=? AND status IN ('pending','retry') "
-            f"AND status NOT IN ({_excluded()}) "
+            f"SELECT * FROM leads WHERE campaign_id=? AND status IN ({_excluded()}) "
             "AND (next_due_at IS NULL OR next_due_at<=?) "
             "ORDER BY COALESCE(next_due_at,0), id LIMIT ?",
-            (campaign_id, *excluded, ts, int(limit * 2 if per_domain else limit)),
+            (campaign_id, *_DUE_STATUSES, ts,
+             int(limit * 3) if (per_domain or skip_cached) else int(limit)),
         ).fetchall()
         ids: list[int] = []
         seen: dict[str, int] = {}
         for r in rows:
+            if len(ids) >= limit:
+                break
+            lid = int(r["id"])
             dom = r["domain"] or store.domain_key(r["url"])
             if skip_cached:
                 cached = store.cache_get(dom, now_ts=ts)
                 if cached and cached["verdict"] in ("dead_domain", "unreachable"):
-                    ids_to_skip = True
-                else:
-                    ids_to_skip = False
-            else:
-                ids_to_skip = False
-            if ids_to_skip:
-                ids.append(int(r["id"]))  # claim then immediately settle below
-                continue
+                    # claim it here so settle_prescreen settles it in this tick; it
+                    # is cached-dead, so it does not hold a per-domain slot.
+                    ids.append(lid)
+                    continue
             if per_domain is not None and dom:
                 if seen.get(dom, 0) >= per_domain:
                     continue
                 seen[dom] = seen.get(dom, 0) + 1
-            ids.append(int(r["id"]))
-            if len(ids) >= limit:
-                break
+            ids.append(lid)
         if not ids:
             return []
         marks = ",".join("?" * len(ids))
@@ -171,7 +165,7 @@ def settle_prescreen(leads: list[dict], *, now_ts: float | None = None) -> list[
         cached = store.cache_get(dom, now_ts=ts)
         if cached and cached["verdict"] in ("dead_domain", "unreachable"):
             _reason = "dns_fail" if cached["verdict"] == "dead_domain" else "timeout"
-            store.set_lead_status(int(lead["id"]), "skipped", reason=_reason,
+            store.set_lead_status(int(lead["id"]), "skipped", fetch=False, reason=_reason,
                                   last_result=cached["verdict"])
             store.event("http_lane_prescreen_skip",
                         f"{lead.get('url')} cached {cached['verdict']}",

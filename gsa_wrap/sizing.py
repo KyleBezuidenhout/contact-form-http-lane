@@ -35,7 +35,16 @@ from statistics import NormalDist
 # --------------------------------------------------------------------------
 # tunable assumptions (rules of thumb, deliberately conservative)
 # --------------------------------------------------------------------------
-PAGE_REQUESTS_PER_SITE = 8          # find -> load -> parse -> fill -> submit
+PAGE_REQUESTS_PER_SITE = 4          # measured: see below
+# Measured on the lane itself (fake-wire request counter, tests/test_http_lane_e2e.py):
+#   form on the landing page  GET+POST = 2
+#   form one hop away         GET,GET,POST = 3
+#   formless landing          landing + <=4 contact guesses = 5
+#   dead host                 prescreen = 0
+#   any lead after the first on a probed domain costs 1 less (hint, no re-probe)
+# Weighted 40/25/25/10 over those classes that is 2.8; 4 keeps a ~1.4x margin
+# for formless-heavy lists, and it bounds professional tiers, where IP churn,
+# not thread count, is the binding constraint.
 CAPTCHA_RATE = 0.10                 # 10% of forms are captcha-gated
 PROXY_LIVE_FRACTION = 0.12          # ~12% of a freshly scraped free list works
 

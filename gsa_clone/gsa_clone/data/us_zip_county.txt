@@ -1,0 +1,200 @@
+AK,99501,Anchorage
+AK,99701,Fairbanks North Star
+AK,99801,Juneau
+AL,35203,Jefferson
+AL,35801,Madison
+AL,36104,Montgomery
+AL,36602,Mobile
+AR,72201,Pulaski
+AR,72701,Washington
+AR,72764,Washington
+AR,72901,Sebastian
+AZ,85004,Maricopa
+AZ,85201,Maricopa
+AZ,85251,Maricopa
+AZ,85701,Pima
+AZ,86001,Coconino
+CA,90012,Los Angeles
+CA,90017,Los Angeles
+CA,90802,Los Angeles
+CA,92101,San Diego
+CA,93301,Kern
+CA,93721,Fresno
+CA,94103,San Francisco
+CA,94612,Alameda
+CA,95110,Santa Clara
+CA,95814,Sacramento
+CO,80012,Arapahoe
+CO,80202,Denver
+CO,80302,Boulder
+CO,80521,Larimer
+CO,80903,El Paso
+CT,06103,Hartford
+CT,06510,New Haven
+CT,06604,Fairfield
+CT,06901,Fairfield
+DC,20001,District of Columbia
+DE,19801,New Castle
+DE,19901,Kent
+FL,32202,Duval
+FL,32301,Leon
+FL,32801,Orange
+FL,33101,Miami-Dade
+FL,33301,Broward
+FL,33602,Hillsborough
+FL,33701,Pinellas
+GA,30303,Fulton
+GA,30901,Richmond
+GA,31201,Bibb
+GA,31401,Chatham
+GA,31901,Muscogee
+HI,96720,Hawaii
+HI,96734,Honolulu
+HI,96813,Honolulu
+IA,50309,Polk
+IA,51101,Woodbury
+IA,52401,Linn
+IA,52801,Scott
+ID,83201,Bonneville
+ID,83642,Ada
+ID,83651,Canyon
+ID,83702,Ada
+IL,60505,Kane
+IL,60540,DuPage
+IL,60601,Cook
+IL,61101,Winnebago
+IL,62701,Sangamon
+IN,46204,Marion
+IN,46601,St. Joseph
+IN,46802,Allen
+IN,47708,Vanderburgh
+KS,66044,Douglas
+KS,66210,Johnson
+KS,66603,Shawnee
+KS,67202,Sedgwick
+KY,40202,Jefferson
+KY,40507,Fayette
+KY,42101,Warren
+KY,42301,Daviess
+LA,70112,Orleans
+LA,70501,Lafayette
+LA,70801,East Baton Rouge
+LA,71101,Caddo
+MA,01103,Hampden
+MA,01608,Worcester
+MA,01852,Middlesex
+MA,02108,Suffolk
+MA,02139,Middlesex
+MD,20850,Montgomery
+MD,21202,Baltimore City
+MD,21401,Anne Arundel
+MD,21701,Frederick
+ME,04101,Cumberland
+ME,04401,Penobscot
+MI,48104,Washtenaw
+MI,48226,Wayne
+MI,48502,Genesee
+MI,48933,Ingham
+MI,49503,Kent
+MN,55102,Ramsey
+MN,55401,Hennepin
+MN,55802,St. Louis
+MN,55901,Olmsted
+MO,63101,St. Louis City
+MO,64106,Jackson
+MO,65201,Boone
+MO,65806,Greene
+MS,39201,Hinds
+MS,39401,Forrest
+MS,39501,Harrison
+MS,39530,Harrison
+MT,59101,Yellowstone
+MT,59802,Missoula
+NC,27101,Forsyth
+NC,27401,Guilford
+NC,27601,Wake
+NC,27701,Durham
+NC,28202,Mecklenburg
+ND,58102,Cass
+ND,58501,Burleigh
+NE,68005,Sarpy
+NE,68102,Douglas
+NE,68508,Lancaster
+NE,68801,Hall
+NH,03101,Hillsborough
+NM,87102,Bernalillo
+NM,87124,Sandoval
+NM,87501,Santa Fe
+NM,88001,Dona Ana
+NV,89011,Clark
+NV,89101,Clark
+NV,89501,Washoe
+NV,89701,Carson City
+NY,10001,New York
+NY,10701,Westchester
+NY,11201,Kings
+NY,11354,Queens
+NY,12207,Albany
+NY,13202,Onondaga
+NY,14202,Erie
+NY,14604,Monroe
+OH,43215,Franklin
+OH,43604,Lucas
+OH,44115,Cuyahoga
+OH,44308,Summit
+OH,45202,Hamilton
+OH,45402,Montgomery
+OK,73069,Cleveland
+OK,73102,Oklahoma
+OK,73501,Comanche
+OK,74103,Tulsa
+OR,97204,Multnomah
+OR,97301,Marion
+OR,97401,Lane
+OR,97701,Deschutes
+PA,15222,Allegheny
+PA,16501,Erie
+PA,17101,Dauphin
+PA,18101,Lehigh
+PA,19102,Philadelphia
+RI,02886,Kent
+RI,02903,Providence
+SC,29201,Richland
+SC,29306,Spartanburg
+SC,29401,Charleston
+SC,29601,Greenville
+SD,57104,Minnehaha
+SD,57701,Pennington
+TN,37201,Davidson
+TN,37402,Hamilton
+TN,37902,Knox
+TN,38103,Shelby
+TX,75024,Collin
+TX,75201,Dallas
+TX,76010,Tarrant
+TX,76102,Tarrant
+TX,77002,Harris
+TX,78040,Webb
+TX,78205,Bexar
+TX,78401,Nueces
+TX,78701,Travis
+TX,79901,El Paso
+UT,84101,Salt Lake
+UT,84401,Weber
+UT,84601,Utah
+UT,84770,Washington
+VT,05401,Chittenden
+VT,05701,Rutland
+WA,98004,King
+WA,98101,King
+WA,98402,Pierce
+WA,98660,Clark
+WA,99201,Spokane
+WI,53140,Kenosha
+WI,53202,Milwaukee
+WI,53703,Dane
+WI,54301,Brown
+WV,25301,Kanawha
+WV,25701,Cabell
+WY,82001,Laramie
+WY,82601,Natrona

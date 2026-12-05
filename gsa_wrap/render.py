@@ -137,6 +137,11 @@ def seed_for(*parts: Any) -> int:
 # --------------------------------------------------------------------------
 # context
 # --------------------------------------------------------------------------
+def _norm_key(name: Any) -> str:
+    """A column header as a token key: lower-cased, non-alphanumerics to `_`."""
+    return re.sub(r"[^A-Za-z0-9_]+", "_", str(name)).strip("_").lower()
+
+
 def build_context(lead_row: Mapping[str, Any] | None, data: Mapping[str, str] | None,
                   tz_name: str = "UTC", ts: float | None = None) -> dict[str, str]:
     """
@@ -151,21 +156,25 @@ def build_context(lead_row: Mapping[str, Any] | None, data: Mapping[str, str] | 
         ctx["url"] = str(lead_row.get("url") or "")
         ctx["id"] = str(lead_row.get("id") or "")
     for k, v in (data or {}).items():
-        ctx[str(k)] = "" if v is None else str(v)
-        ctx[re.sub(r"[^A-Za-z0-9_]+", "_", str(k)).strip("_").lower()] = (
-            "" if v is None else str(v))
+        val = "" if v is None else str(v)
+        ctx[str(k)] = val
+        ctx[_norm_key(k)] = val
     url = ctx.get("url", "")
     if url:
         host = re.sub(r"^https?://", "", url).split("/")[0]
         ctx.setdefault("domain", host)
         ctx.setdefault("host", host)
         ctx.setdefault("website", url)
+    # Alias on the NORMALISED key, so a `Company Name` column reaches
+    # `%company%` — matching on the spaced source ("company name") never hit a
+    # header, which lands in the map as "Company Name"/"company_name".
     for src, dst in (("first name", "first_name"), ("firstname", "first_name"),
                      ("last name", "last_name"), ("lastname", "last_name"),
                      ("company name", "company"), ("business", "company"),
                      ("email", "email")):
-        if src in ctx and dst not in ctx:
-            ctx[dst] = ctx[src]
+        key = _norm_key(src)
+        if dst not in ctx and ctx.get(key):
+            ctx[dst] = ctx[key]
     return ctx
 
 
@@ -293,16 +302,20 @@ def render(*, lead: Mapping[str, Any] | None, data: Mapping[str, str] | None,
     if chosen is None and variations:
         chosen = pick_for_ordinal(variations, ordinal)
 
+    tpl_subj = (chosen or {}).get("subject_tpl") or ""
     tpl_body = (chosen or {}).get("body_tpl") or ""
     ctx = build_context(lead, data, tz_name, ts)
+    # Subject FIRST: when it is empty it draws nothing off `rng`, so a
+    # subject-less variation renders its body bit-identically to before.
+    subject, miss_s = render_body(tpl_subj, ctx, rng, snippets=snippets)
     body, miss_b = render_body(tpl_body, ctx, rng, snippets=snippets)
 
     return Rendered(
-        subject="",
+        subject=subject.strip(),
         body=body.strip(),
         variation_id=int(chosen["id"]) if chosen and chosen.get("id") is not None else None,
         step_id=None,
-        missing=sorted(set(miss_b)),
+        missing=sorted(set(miss_b) | set(miss_s)),
     )
 
 

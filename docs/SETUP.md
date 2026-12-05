@@ -106,6 +106,11 @@ harmless): `name`, `first name`, `last name`, `email`, `phone`, `company`,
 from a coherent random identity (a single consistent address row) so the submit
 still goes through.
 
+**Reply-to per lead.** When the campaign has a sender-mailbox pool, each domain
+is pinned to one mailbox and the form is filled with a plus-address keyed on the
+lead — `you+<lead_id>@yourdomain` — so a reply is attributable to its exact lead
+and survives a retry. Point the mailbox at an inbox you can read (see §5.1).
+
 ---
 
 ## 4. Load your leads
@@ -150,6 +155,22 @@ per tick. Re-running is always safe (exactly-once). Useful flags:
 
 Check progress anytime: `python3 run_http_lane.py status --campaign outreach`
 and proxy/solver health: `python3 run_http_lane.py health`.
+
+### 5.1 Confirming sends the site never acknowledged
+
+A 2xx with no thanks/error marker is **`unconfirmed`** — accepted, but you have
+no proof the form reached a human. Do **not** re-POST it (the second POST may be
+read as a duplicate). Instead read the mailbox: set `SETTLE_IMAP_*` (see
+`.env.example`), then
+
+```bash
+python3 run_http_lane.py settle --campaign outreach          # one scan
+python3 run_http_lane.py run --campaign outreach --settle 300  # scan every 5 min
+```
+
+A message addressed to `you+<lead_id>@yourdomain` is delivery proof: the lead
+flips to `replied` with no second submit. Read-only IMAP; a folder-scoped app
+password is enough.
 
 ---
 

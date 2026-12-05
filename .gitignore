@@ -7,7 +7,7 @@ proxy-pools/*.csv
 !proxy-pools/*.sample
 
 # --- local runtime state ---
-data/
+/data/
 .panel/
 *.db
 *.db-wal

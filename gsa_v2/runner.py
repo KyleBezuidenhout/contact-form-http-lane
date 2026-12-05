@@ -20,6 +20,7 @@ Retry policy (small, conservative — credits/limits are real):
   * filtered         -> lead 'skipped', no retry
   * proxy_dead       -> retryable up to max_attempts on another proxy, then 'failed'
   * captcha_*        -> retryable up to max_attempts, then 'failed'
+  * form answered    -> retryable ONCE (the POST already landed), then 'failed'
   * everything else  -> retryable up to max_attempts, then 'failed'
 """
 
@@ -34,8 +35,18 @@ from dataclasses import dataclass, field
 
 from .engine import Engine
 
-_NON_RETRYABLE = {"filtered"}
+_NON_RETRYABLE = {"filtered", "no_form"}
 _BACKOFF_BASE = 60.0
+
+# A failure whose detail starts with this reached the form and came back with an
+# HTTP response ("submit http 200; json ok=false"): the fields go out again
+# byte-identical, so a retry only buys a fresh nonce and a fresh spintax render.
+# Two tries is the cap — a third POST is how one lead comes back as three copies
+# of the same message in a real inbox. Failures *before* the form (timeout, dead
+# proxy, a 5xx on the POST) keep the full max_attempts ladder: those are the
+# network's fault and a different proxy genuinely changes the outcome.
+_SUBMIT_ANSWERED = "submit http "
+_SUBMIT_ANSWERED_ATTEMPTS = 2
 
 # Captcha tokens are valid ~120s. Caching a solved (kind, sitekey) token for a
 # short window mirrors the app's shipped recaptcha_cache.dat and stops a run
@@ -268,25 +279,13 @@ def _captcha_cached(kind: str, sitekey: str, url: str, solver, attempt: int = 0,
             return None, None
 
 
-def _solve_for_url(url, proxy, solver, client, attempt: int = 0) -> dict[str, str]:
-    """Fetch the page, and if a captcha widget is present, solve it (router).
+def _solve_on_page(page, solver, attempt: int = 0) -> dict[str, str]:
+    """Solve the captcha on an ALREADY-FETCHED page, so the probe costs no GET.
 
     Returns ``{kind: token}`` (spec kind names — what the submit builder maps) for
-    the engine. ``client`` is the tick's shared transport (not closed here). Any
-    fetch/solve failure degrades to the empty plan — the lead is never dropped
-    because of a solver hiccup.
+    the engine. Any solve failure degrades to the empty plan — the lead is never
+    dropped because of a solver hiccup.
     """
-    try:
-        from gsa_v2.engine import load_clone
-        clone = load_clone()
-    except Exception:
-        return {}
-    try:
-        page = clone.sender.fetch_page(url, client, proxy=proxy)
-    except Exception:
-        return {}
-    if page.status >= 400:
-        return {}
     kinds = _captcha_kinds(page.html)
     if not kinds or solver is None:
         return {}
@@ -302,12 +301,14 @@ def _solve_for_url(url, proxy, solver, client, attempt: int = 0) -> dict[str, st
     return tokens
 
 
-def _render_message(store, campaign: dict, lead: dict) -> str:
+def _render_copy(store, campaign: dict, lead: dict) -> tuple[str, str]:
+    """``(subject, body)`` for one lead, spintax applied. Never raises."""
     try:
         from gsa_wrap import scheduler as _sched
-        return _sched.render_one(campaign, lead).body
+        r = _sched.render_one(campaign, lead)
+        return r.subject or "", r.body or ""
     except Exception:
-        return str(lead.get("message") or "")
+        return "", str(lead.get("message") or "")
 
 
 def _campaign_proxies(store, campaign: dict) -> list[str]:
@@ -541,7 +542,7 @@ def process_campaign(
         lead_id = int(lead["id"])
         url = str(lead.get("url") or "").strip()
         if not url:
-            store.set_lead_status(lead_id, "skipped")
+            store.set_lead_status(lead_id, "skipped", fetch=False)
             with _lock:
                 outcome.skipped += 1
             return
@@ -567,20 +568,39 @@ def process_campaign(
         with _lock:
             outcome.attempted += 1
         _capture = _capture_for(url)
+        # A remembered form URL for this host (learned from an earlier lead) is
+        # probed first, so a multi-lead host pays one probe GET instead of a full
+        # contact discovery. A miss costs nothing and is re-learned below.
         try:
-            message = _render_message(store, campaign, lead)
-            cap_tokens = _solve_for_url(url, lead_proxy, solver, c, attempt) if (c and solver) else {}
-            if engine is not None:
-                try:
-                    res = engine.send(url, message=message, captcha=cap_tokens or None,
-                                      identity=lead_identity, capture=_capture)
-                except TypeError:
-                    res = engine.send(url, message=message, captcha=cap_tokens or None)
+            hint = store.form_memory_get(lead.get("domain") or store.domain_key(url))
+        except Exception:
+            hint = None
+        # ONE fetch per lead, reused for captcha detection AND the submit. The
+        # probe used to fetch the page and throw it away, then send_lead fetched it
+        # again: 2-10 GETs per lead through a metered pool where 1-5 is enough.
+        # A caller-injected engine is used as-is (its own client/identity/proxy).
+        eng = engine if engine is not None else Engine(
+            client=c, identity=lead_identity, proxy=lead_proxy,
+            max_bytes=max_bytes, prescreen_first=prescreen)
+        try:
+            subject, message = _render_copy(store, campaign, lead)
+            res = None
+            if prescreen:
+                res = eng.prescreen(url, proxy=lead_proxy)   # None = worth a fetch
+            if res is not None:
+                cap_tokens = {}          # the prescreen already settled the lead
             else:
-                eng = Engine(client=c, identity=lead_identity, proxy=lead_proxy,
-                             max_bytes=max_bytes, prescreen_first=prescreen)
-                res = eng.send(url, message=message, captcha=cap_tokens or None,
-                               capture=_capture)
+                try:
+                    page = eng.fetch(url, proxy=lead_proxy, hint=hint)
+                except Exception as fexc:   # transport failure = the proxy's fault
+                    res, page = eng.failure(url, f"fetch failed: {fexc}"), None
+                else:
+                    cap_tokens = (_solve_on_page(page, solver, attempt)
+                                  if (solver and page.status < 400) else {})
+                    res = eng.send(url, message=message, subject=subject,
+                                   captcha=cap_tokens or None,
+                                   identity=lead_identity, capture=_capture,
+                                   page=page, proxy=lead_proxy, hint=hint)
         except Exception as exc:                      # keep the tick alive
             with _lock:
                 outcome.errors.append(f"{url}: {exc}")
@@ -588,110 +608,132 @@ def process_campaign(
                            str(exc), lock=_lock)
             return
 
-        # prescreen / byte telemetry: record the bucket + bytes for metrics.
-        _bucket = getattr(res, "bucket", None)
-        _bytes = getattr(res, "bytes_read", 0)
-        if _bucket and store is not None:
-            try:
-                dom = lead.get("domain") or store.domain_key(url)
-                store.cache_set(dom, _bucket, _bucket)
-            except Exception:
-                pass
+        # One transaction for the whole write-back: the claim already read the
+        # network in parallel, so from here it is pure SQL — a single BEGIN/COMMIT
+        # per lead instead of one per statement.
+        with store.tx():
+            # prescreen / byte telemetry: record the bucket + bytes for metrics.
+            _bucket = getattr(res, "bucket", None)
+            _bytes = getattr(res, "bytes_read", 0)
+            if _bucket and store is not None:
+                try:
+                    dom = lead.get("domain") or store.domain_key(url)
+                    store.cache_set(dom, _bucket, _bucket)
+                except Exception:
+                    pass
+            # Learn the URL that actually held a form, so the next lead on this host
+            # starts there. `candidate` is the followed contact hop; without one the
+            # lead URL itself carried the form. Only a resolved form is remembered —
+            # a no_form/waf page teaches nothing.
+            if store is not None and not getattr(res, "proxy_failed", False):
+                try:
+                    if getattr(res, "candidate", None):
+                        store.form_memory_set(lead.get("domain") or store.domain_key(url),
+                                              str(res.candidate))
+                    elif (res.sent or getattr(res, "unconfirmed", False)
+                            or _bucket == "captured"):
+                        store.form_memory_set(lead.get("domain") or store.domain_key(url), url)
+                except Exception:
+                    pass
 
-        # a transport failure is the proxy's fault: ban it, land the retry on
-        # the next live proxy, and record proxy_dead (never 'sent').
-        if getattr(res, "proxy_failed", False) and policy is not None and lead_proxy:
-            policy.ban(lead_proxy)
-            # CRITICAL: also persist the failure to the health store the *picker*
-            # reads (lane_b_proxy). Without this the in-memory ban is discarded
-            # each tick, a dead proxy keeps consecutive_fails=0, and (because the
-            # ranker sorts never-failed proxies first) it is re-chosen for every
-            # host forever — the whole lane wedges. selector.report() below is
-            # skipped by the early return, so record it explicitly here.
-            try:
-                from gsa_wrap import lane_b_proxy as _pxhealth
-                _pxhealth.record_fail(str(lead_proxy), error=res.detail or "transport",
-                                      ban=True)
-            except Exception:
-                pass
+            # a transport failure is the proxy's fault: ban it, land the retry on
+            # the next live proxy, and record proxy_dead (never 'sent').
+            if getattr(res, "proxy_failed", False) and policy is not None and lead_proxy:
+                policy.ban(lead_proxy)
+                # CRITICAL: also persist the failure to the health store the *picker*
+                # reads (lane_b_proxy). Without this the in-memory ban is discarded
+                # each tick, a dead proxy keeps consecutive_fails=0, and (because the
+                # ranker sorts never-failed proxies first) it is re-chosen for every
+                # host forever — the whole lane wedges. selector.report() below is
+                # skipped by the early return, so record it explicitly here.
+                try:
+                    from gsa_wrap import lane_b_proxy as _pxhealth
+                    _pxhealth.record_fail(str(lead_proxy), error=res.detail or "transport",
+                                          ban=True)
+                except Exception:
+                    pass
+                with _lock:
+                    outcome.results.append({"url": url, "bit": res.bit, "code": "proxy_dead",
+                                            "platform": res.platform, "bytes": _bytes})
+                _retry_or_fail(store, lead, ts, max_attempts, outcome, "proxy_dead",
+                               res.detail, lock=_lock, fast=True)
+                return
+
+            # a prescreen block (dead_domain/unreachable) is not the proxy's fault and
+            # is not worth retrying immediately — settle in one attempt with the bucket.
+            if _bucket in ("dead_domain", "unreachable"):
+                with _lock:
+                    outcome.results.append({"url": url, "bit": res.bit, "code": _bucket,
+                                            "bucket": _bucket, "platform": res.platform})
+                    outcome.skipped += 1
+                store.set_lead_status(lead_id, "skipped", fetch=False, bump_attempts=True,
+                                      reason="dns_fail" if _bucket == "dead_domain" else "timeout",
+                                      last_result=_bucket)
+                return
+
             with _lock:
-                outcome.results.append({"url": url, "bit": res.bit, "code": "proxy_dead",
+                outcome.results.append({"url": url, "bit": res.bit, "code": res.result_code,
                                         "platform": res.platform, "bytes": _bytes})
-            _retry_or_fail(store, lead, ts, max_attempts, outcome, "proxy_dead",
-                           res.detail, lock=_lock, fast=True)
-            return
-
-        # a prescreen block (dead_domain/unreachable) is not the proxy's fault and
-        # is not worth retrying immediately — settle in one attempt with the bucket.
-        if _bucket in ("dead_domain", "unreachable"):
-            with _lock:
-                outcome.results.append({"url": url, "bit": res.bit, "code": _bucket,
-                                        "bucket": _bucket, "platform": res.platform})
-                outcome.skipped += 1
-            store.set_lead_status(lead_id, "skipped", bump_attempts=True,
-                                  reason="dns_fail" if _bucket == "dead_domain" else "timeout",
-                                  last_result=_bucket)
-            return
-
-        with _lock:
-            outcome.results.append({"url": url, "bit": res.bit, "code": res.result_code,
-                                    "platform": res.platform, "bytes": _bytes})
-        if selector is not None:
-            try:
-                selector.report(url, {"status": "submitted" if res.sent else "failed",
-                                      "reason": res.result_code,
-                                      "reachable": bool(res.http_status),
-                                      "nav_status": res.http_status,
-                                      "blocked": res.result_code in ("blocked_waf", "filtered")})
-            except Exception:
-                pass
-        log_id = None
-        try:
-            log_id = store.log_queue(int(campaign["id"]), lead_id, step_id=step_id,
-                                     variation_id=None, subject="", body=message,
-                                     raw_line=url)
-        except Exception:
+            if selector is not None:
+                try:
+                    selector.report(url, {"status": "submitted" if res.sent else "failed",
+                                          "reason": res.result_code,
+                                          "reachable": bool(res.http_status),
+                                          "nav_status": res.http_status,
+                                          "blocked": res.result_code in ("blocked_waf", "filtered")})
+                except Exception:
+                    pass
             log_id = None
+            try:
+                log_id = store.log_queue(int(campaign["id"]), lead_id, step_id=step_id,
+                                         variation_id=None, subject=subject, body=message,
+                                         raw_line=url)
+            except Exception:
+                log_id = None
 
-        if res.sent:
-            _finalise(store, lead_id, log_id, "sent", "success_confirmed", res.detail, ts)
-            store.set_lead_status(lead_id, "sent", current_step=step_id,
-                                  last_send_at=ts, bump_attempts=True)
-            with _lock:
-                outcome.sent += 1
-            store.event("send", f"sent {url} via {res.platform or '-'}",
-                        campaign_id=int(campaign["id"]))
-        elif getattr(res, "unconfirmed", False):
-            # 2xx, accepted by the server, but no confirmation page AND no reject
-            # marker. Settle TERMINAL (never auto-retry) so a real business is not
-            # submitted twice; keep it out of the success count (no success log).
-            _finalise(store, lead_id, log_id, "unconfirmed", res.result_code, res.detail, ts)
-            store.set_lead_status(lead_id, "unconfirmed", last_result="unconfirmed",
-                                  reason="http200_unconfirmed", bump_attempts=True)
-            with _lock:
-                outcome.captured += 0
-            store.event("send", f"unconfirmed {url} (http 200, no confirmation)",
-                        campaign_id=int(campaign["id"]))
-        elif _capture and getattr(res, "bucket", None) == "captured":
-            # Send gate: form found + fields mapped, nothing POSTed. Park as
-            # `filled` / reason `dryrun` (the browser lane's own dry-run words) so
-            # the row is neither lost nor marked sent; arming re-queues it.
-            store.set_lead_status(lead_id, "filled", reason="dryrun",
-                                  last_result="captured",
-                                  last_send_at=None, bump_attempts=False)
-            _finalise(store, lead_id, log_id, "filled", "captured", res.detail, ts)
-            with _lock:
-                outcome.captured += 1
-            store.event("capture", f"captured {url} (unarmed — no submit)",
-                        campaign_id=int(campaign["id"]))
-        elif res.result_code in _NON_RETRYABLE:
-            _finalise(store, lead_id, log_id, "skipped", res.result_code, res.detail, ts)
-            store.set_lead_status(lead_id, "skipped", bump_attempts=True)
-            with _lock:
-                outcome.skipped += 1
-        else:
-            _retry_or_fail(store, lead, ts, max_attempts, outcome, res.result_code,
-                           res.detail, log_id, lock=_lock)
+            if res.sent:
+                _finalise(store, lead_id, log_id, "sent", "success_confirmed", res.detail, ts)
+                store.set_lead_status(lead_id, "sent", fetch=False, current_step=step_id,
+                                      last_send_at=ts, bump_attempts=True)
+                with _lock:
+                    outcome.sent += 1
+                store.event("send", f"sent {url} via {res.platform or '-'}",
+                            campaign_id=int(campaign["id"]))
+            elif getattr(res, "unconfirmed", False):
+                # 2xx, accepted by the server, but no confirmation page AND no reject
+                # marker. Settle TERMINAL (never auto-retry) so a real business is not
+                # submitted twice; keep it out of the success count (no success log).
+                _finalise(store, lead_id, log_id, "unconfirmed", res.result_code, res.detail, ts)
+                store.set_lead_status(lead_id, "unconfirmed", fetch=False, last_result="unconfirmed",
+                                      reason="http200_unconfirmed", bump_attempts=True)
+                with _lock:
+                    outcome.captured += 0
+                store.event("send", f"unconfirmed {url} (http 200, no confirmation)",
+                            campaign_id=int(campaign["id"]))
+            elif _capture and getattr(res, "bucket", None) == "captured":
+                # Send gate: form found + fields mapped, nothing POSTed. Park as
+                # `filled` / reason `dryrun` (the browser lane's own dry-run words) so
+                # the row is neither lost nor marked sent; arming re-queues it.
+                store.set_lead_status(lead_id, "filled", fetch=False, reason="dryrun",
+                                      last_result="captured",
+                                      last_send_at=None, bump_attempts=False)
+                _finalise(store, lead_id, log_id, "filled", "captured", res.detail, ts)
+                with _lock:
+                    outcome.captured += 1
+                store.event("capture", f"captured {url} (unarmed — no submit)",
+                            campaign_id=int(campaign["id"]))
+            elif res.result_code in _NON_RETRYABLE:
+                # `no_form` cannot be fixed by another attempt — the lane would re-GET
+                # the same HTML for the same answer. Settle it with the honest typed
+                # reason so the escalation router can hand it to the browser lane.
+                _finalise(store, lead_id, log_id, "skipped", res.result_code, res.detail, ts)
+                store.set_lead_status(lead_id, "skipped", fetch=False, reason=res.result_code,
+                                      last_result=res.result_code, bump_attempts=True)
+                with _lock:
+                    outcome.skipped += 1
+            else:
+                _retry_or_fail(store, lead, ts, max_attempts, outcome, res.result_code,
+                               res.detail, log_id, lock=_lock)
 
     try:
         if due:
@@ -743,17 +785,20 @@ def _retry_or_fail(store, lead, ts, max_attempts, outcome, result_code, detail,
                    log_id=None, *, lock=None, fast=False):
     attempts = int(lead.get("attempts") or 0) + 1
     lead_id = int(lead["id"])
-    if attempts < max_attempts:
+    # The form already answered (see _SUBMIT_ANSWERED): one retry, then fail.
+    limit = (min(max_attempts, _SUBMIT_ANSWERED_ATTEMPTS)
+             if (detail or "").startswith(_SUBMIT_ANSWERED) else max_attempts)
+    if attempts < limit:
         # a proxy failure is not the site's fault: short, even backoff so the
         # retry lands quickly on a different (now-unbanned) proxy.
         backoff = (5.0 if fast else _BACKOFF_BASE * (2 ** (attempts - 1)))
-        store.set_lead_status(lead_id, "pending", next_due_at=ts + backoff,
+        store.set_lead_status(lead_id, "pending", fetch=False, next_due_at=ts + backoff,
                               bump_attempts=True, last_result=result_code)
         if log_id is not None:
             store.confirm_log(log_id, result_code, detail=detail, ts=ts)
         _bump(outcome, "retried", lock)
     else:
-        store.set_lead_status(lead_id, "failed", bump_attempts=True, last_result=result_code)
+        store.set_lead_status(lead_id, "failed", fetch=False, bump_attempts=True, last_result=result_code)
         if log_id is not None:
             store.confirm_log(log_id, result_code, detail=detail, ts=ts)
         _bump(outcome, "failed", lock)

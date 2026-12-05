@@ -8,10 +8,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from gsa_clone import geo_pool
 
 
+def _row_of(p):
+    """The one real pool row the person's city/zip/street must come from."""
+    return next((r for r in geo_pool._addresses()
+                 if r[2] == p.city and r[3] == p.zip and r[4] == p.street), None)
+
+
 def _coherent(p):
     """The city/zip/street the person reports must be one real pool row."""
-    return any(r[2] == p.city and r[3] == p.zip and r[4] == p.street
-               for r in geo_pool._addresses())
+    return _row_of(p) is not None
 
 
 def test_deterministic_same_campaign_url():
@@ -31,6 +36,20 @@ def test_default_country_is_us_and_coherent():
     assert p.country == "United States"
     assert _coherent(p)
     assert p.first and p.last and p.email and p.phone and p.zip and p.street
+
+
+def test_iso_country_pin_keeps_geographic_pins():
+    # 'US' is the ISO code, the pool stores 'United States'. An un-normalised
+    # country pin matched no row, dropped to the last filter stage and shipped an
+    # arbitrary row - so the state/city pins were void while p.state still echoed
+    # the pin (Las Cruces, NM with state "TX").
+    for pin in ("US", "usa", "U.S.A.", "United States"):
+        p = geo_pool.person_for("c1", "https://a.com",
+                                pins={"country": pin, "state": "OH", "city": "Columbus"})
+        assert p.state == "OH" and p.city == "Columbus"
+        row = _row_of(p)
+        assert row and row[1] == "OH"          # the row really is in Ohio
+        assert p.county == "Franklin"          # ...and the US county path ran
 
 
 def test_country_pin_bounds_row():

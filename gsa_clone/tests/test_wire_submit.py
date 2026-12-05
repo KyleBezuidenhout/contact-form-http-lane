@@ -458,11 +458,13 @@ def _ctrl(tag, name, **kw):
                              is_submit=False, maxlength=kw.get("maxlength", 0))
 
 
-def test_message_gate_skips_when_only_field_too_short():
+def test_message_gate_keeps_a_short_input_carrier():
+    # RELAXED contract: a message-like input IS a carrier even when the pitch
+    # overflows it — the fill clamps to the field's maxlength (``_clip``) instead
+    # of skipping the site (the strict rule skipped 41/500 form-bearing pages).
     msg = "x" * 120
     f = _form(_ctrl("input", "email", type="email"), _ctrl("input", "message", maxlength=40))
-    reason = sender._message_gate(f, msg)
-    assert reason and "overflows" in reason
+    assert sender._message_gate(f, msg) is None
 
 
 def test_message_gate_passes_when_textarea_unlimited():
@@ -475,8 +477,16 @@ def test_message_gate_passes_when_text_input_is_long_enough():
     assert sender._message_gate(f, "z" * 120) is None
 
 
-def test_message_gate_skips_when_no_carrier():
+def test_message_gate_keeps_an_email_only_form():
+    # no message carrier: the email field still carries the LEAD, so the pitch is
+    # omitted and the contact lands — a skip here loses a reachable site.
     f = _form(_ctrl("input", "email", type="email"))
+    assert sender._message_gate(f, "x" * 300) is None
+
+
+def test_message_gate_skips_when_nothing_identifies_the_sender():
+    # neither a message carrier nor an email field -> nothing identifies us.
+    f = _form(_ctrl("input", "your_name"), _ctrl("input", "phone"))
     reason = sender._message_gate(f, "x" * 300)
     assert reason and "no field" in reason
 

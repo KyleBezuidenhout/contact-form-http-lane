@@ -1,0 +1,215 @@
+United States,OH,Columbus,43215,100 E Broad St,(614) 555-0001
+United States,OH,Cleveland,44115,300 Superior Ave,(614) 555-0002
+United States,OH,Cincinnati,45202,500 Vine St,(614) 555-0003
+United States,OH,Toledo,43604,600 Adams St,(614) 555-0004
+United States,OH,Akron,44308,700 S Main St,(614) 555-0005
+United States,OH,Dayton,45402,800 W Third St,(614) 555-0006
+United States,CA,Los Angeles,90012,100 N Main St,(213) 555-0007
+United States,CA,Los Angeles,90017,200 W 7th St,(213) 555-0008
+United States,CA,San Francisco,94103,300 Market St,(213) 555-0009
+United States,CA,San Diego,92101,400 Broadway,(213) 555-0010
+United States,CA,San Jose,95110,500 W Santa Clara St,(213) 555-0011
+United States,CA,Sacramento,95814,600 K St,(213) 555-0012
+United States,CA,Fresno,93721,700 Van Ness Ave,(213) 555-0013
+United States,CA,Long Beach,90802,800 Pine Ave,(213) 555-0014
+United States,CA,Oakland,94612,900 Broadway,(213) 555-0015
+United States,CA,Bakersfield,93301,1000 Truxtun Ave,(213) 555-0016
+United States,TX,Houston,77002,1100 Main St,(713) 555-0017
+United States,TX,Dallas,75201,1200 Elm St,(713) 555-0018
+United States,TX,Austin,78701,1300 Congress Ave,(713) 555-0019
+United States,TX,San Antonio,78205,1400 Commerce St,(713) 555-0020
+United States,TX,Fort Worth,76102,1500 Houston St,(713) 555-0021
+United States,TX,El Paso,79901,1600 Mills Ave,(713) 555-0022
+United States,TX,Arlington,76010,1700 Abram St,(713) 555-0023
+United States,TX,Corpus Christi,78401,1800 Leopard St,(713) 555-0024
+United States,TX,Plano,75024,1900 Legacy Dr,(713) 555-0025
+United States,TX,Laredo,78040,2000 San Bernardo Ave,(713) 555-0026
+United States,NY,New York,10001,100 8th Ave,(212) 555-0027
+United States,NY,Brooklyn,11201,200 Court St,(212) 555-0028
+United States,NY,Buffalo,14202,300 Delaware Ave,(212) 555-0029
+United States,NY,Rochester,14604,400 East Ave,(212) 555-0030
+United States,NY,Syracuse,13202,500 Montgomery St,(212) 555-0031
+United States,NY,Albany,12207,600 State St,(212) 555-0032
+United States,NY,Yonkers,10701,700 Warburton Ave,(212) 555-0033
+United States,NY,Flushing,11354,800 Main St,(212) 555-0034
+United States,IL,Chicago,60601,100 N Michigan Ave,(312) 555-0035
+United States,IL,Aurora,60505,200 Galena Blvd,(312) 555-0036
+United States,IL,Naperville,60540,300 Jackson Ave,(312) 555-0037
+United States,IL,Rockford,61101,400 N Main St,(312) 555-0038
+United States,IL,Springfield,62701,500 E Monroe St,(312) 555-0039
+United States,PA,Philadelphia,19102,100 S Broad St,(215) 555-0040
+United States,PA,Pittsburgh,15222,200 Grant St,(215) 555-0041
+United States,PA,Allentown,18101,300 Hamilton St,(215) 555-0042
+United States,PA,Erie,16501,400 State St,(215) 555-0043
+United States,PA,Harrisburg,17101,500 Market St,(215) 555-0044
+United States,AZ,Phoenix,85004,100 N Central Ave,(602) 555-0045
+United States,AZ,Tucson,85701,200 W Congress St,(602) 555-0046
+United States,AZ,Mesa,85201,300 N Center St,(602) 555-0047
+United States,AZ,Scottsdale,85251,400 N Scottsdale Rd,(602) 555-0048
+United States,AZ,Flagstaff,86001,500 N San Francisco St,(602) 555-0049
+United States,FL,Miami,33101,100 SE 2nd St,(305) 555-0050
+United States,FL,Orlando,32801,200 S Orange Ave,(305) 555-0051
+United States,FL,Tampa,33602,300 N Ashley Dr,(305) 555-0052
+United States,FL,Jacksonville,32202,400 N Laura St,(305) 555-0053
+United States,FL,Tallahassee,32301,500 S Monroe St,(305) 555-0054
+United States,FL,Fort Lauderdale,33301,600 E Las Olas Blvd,(305) 555-0055
+United States,FL,St. Petersburg,33701,700 Central Ave,(305) 555-0056
+United States,GA,Atlanta,30303,100 Peachtree St,(404) 555-0057
+United States,GA,Savannah,31401,200 Bull St,(404) 555-0058
+United States,GA,Augusta,30901,300 Broad St,(404) 555-0059
+United States,GA,Columbus,31901,400 1st Ave,(404) 555-0060
+United States,GA,Macon,31201,500 Mulberry St,(404) 555-0061
+United States,WA,Seattle,98101,100 4th Ave,(206) 555-0062
+United States,WA,Spokane,99201,200 W Riverside Ave,(206) 555-0063
+United States,WA,Tacoma,98402,300 Pacific Ave,(206) 555-0064
+United States,WA,Vancouver,98660,400 Main St,(206) 555-0065
+United States,WA,Bellevue,98004,500 108th Ave NE,(206) 555-0066
+United States,MA,Boston,02108,100 Tremont St,(617) 555-0067
+United States,MA,Worcester,01608,200 Main St,(617) 555-0068
+United States,MA,Springfield,01103,300 Bridge St,(617) 555-0069
+United States,MA,Cambridge,02139,400 Mass Ave,(617) 555-0070
+United States,MA,Lowell,01852,500 Merrimack St,(617) 555-0071
+United States,MI,Detroit,48226,100 Woodward Ave,(313) 555-0072
+United States,MI,Grand Rapids,49503,200 Monroe Ave NW,(313) 555-0073
+United States,MI,Lansing,48933,300 W Ottawa St,(313) 555-0074
+United States,MI,Ann Arbor,48104,400 S State St,(313) 555-0075
+United States,MI,Flint,48502,500 S Saginaw St,(313) 555-0076
+United States,CO,Denver,80202,100 16th St,(303) 555-0077
+United States,CO,Colorado Springs,80903,200 N Tejon St,(303) 555-0078
+United States,CO,Aurora,80012,300 S Havana St,(303) 555-0079
+United States,CO,Fort Collins,80521,400 W Mountain Ave,(303) 555-0080
+United States,CO,Boulder,80302,500 Pearl St,(303) 555-0081
+United States,NC,Charlotte,28202,100 S Tryon St,(704) 555-0082
+United States,NC,Raleigh,27601,200 Fayetteville St,(704) 555-0083
+United States,NC,Greensboro,27401,300 W Market St,(704) 555-0084
+United States,NC,Durham,27701,400 Main St,(704) 555-0085
+United States,NC,Winston-Salem,27101,500 N Liberty St,(704) 555-0086
+United States,TN,Nashville,37201,100 4th Ave N,(615) 555-0087
+United States,TN,Memphis,38103,200 N Main St,(615) 555-0088
+United States,TN,Knoxville,37902,300 Gay St,(615) 555-0089
+United States,TN,Chattanooga,37402,400 Broad St,(615) 555-0090
+United States,IN,Indianapolis,46204,100 N Meridian St,(317) 555-0091
+United States,IN,Fort Wayne,46802,200 W Berry St,(317) 555-0092
+United States,IN,Evansville,47708,300 Main St,(317) 555-0093
+United States,IN,South Bend,46601,400 Michigan St,(317) 555-0094
+United States,MO,Kansas City,64106,100 Main St,(816) 555-0095
+United States,MO,St. Louis,63101,200 Market St,(816) 555-0096
+United States,MO,Springfield,65806,300 Park Central Sq,(816) 555-0097
+United States,MO,Columbia,65201,400 E Broadway,(816) 555-0098
+United States,MD,Baltimore,21202,100 N Charles St,(410) 555-0099
+United States,MD,Annapolis,21401,200 Main St,(410) 555-0100
+United States,MD,Frederick,21701,300 N Market St,(410) 555-0101
+United States,MD,Rockville,20850,400 Hungerford Dr,(410) 555-0102
+United States,WI,Milwaukee,53202,100 E Wisconsin Ave,(414) 555-0103
+United States,WI,Madison,53703,200 State St,(414) 555-0104
+United States,WI,Green Bay,54301,300 Adams St,(414) 555-0105
+United States,WI,Kenosha,53140,400 6th Ave,(414) 555-0106
+United States,MN,Minneapolis,55401,100 Hennepin Ave,(612) 555-0107
+United States,MN,St. Paul,55102,200 W 7th St,(612) 555-0108
+United States,MN,Rochester,55901,300 Broadway Ave,(612) 555-0109
+United States,MN,Duluth,55802,400 Superior St,(612) 555-0110
+United States,OR,Portland,97204,100 SW 4th Ave,(503) 555-0111
+United States,OR,Salem,97301,200 Court St NE,(503) 555-0112
+United States,OR,Eugene,97401,300 Willamette St,(503) 555-0113
+United States,OR,Bend,97701,400 NW Wall St,(503) 555-0114
+United States,NV,Las Vegas,89101,100 S Las Vegas Blvd,(702) 555-0115
+United States,NV,Reno,89501,200 S Virginia St,(702) 555-0116
+United States,NV,Henderson,89011,300 Water St,(702) 555-0117
+United States,NV,Carson City,89701,400 N Carson St,(702) 555-0118
+United States,OK,Oklahoma City,73102,100 N Robinson Ave,(405) 555-0119
+United States,OK,Tulsa,74103,200 S Boulder Ave,(405) 555-0120
+United States,OK,Norman,73069,300 W Main St,(405) 555-0121
+United States,OK,Lawton,73501,400 SW 6th St,(405) 555-0122
+United States,KY,Louisville,40202,100 W Main St,(502) 555-0123
+United States,KY,Lexington,40507,200 E Main St,(502) 555-0124
+United States,KY,Bowling Green,42101,300 E 10th Ave,(502) 555-0125
+United States,KY,Owensboro,42301,400 Frederica St,(502) 555-0126
+United States,LA,New Orleans,70112,100 Canal St,(504) 555-0127
+United States,LA,Baton Rouge,70801,200 Florida St,(504) 555-0128
+United States,LA,Shreveport,71101,300 Texas St,(504) 555-0129
+United States,LA,Lafayette,70501,400 Jefferson St,(504) 555-0130
+United States,AL,Birmingham,35203,100 20th St N,(205) 555-0131
+United States,AL,Montgomery,36104,200 Dexter Ave,(205) 555-0132
+United States,AL,Mobile,36602,300 St. Francis St,(205) 555-0133
+United States,AL,Huntsville,35801,400 Washington St,(205) 555-0134
+United States,SC,Columbia,29201,100 Main St,(803) 555-0135
+United States,SC,Charleston,29401,200 Meeting St,(803) 555-0136
+United States,SC,Greenville,29601,300 N Main St,(803) 555-0137
+United States,SC,Spartanburg,29306,400 E Main St,(803) 555-0138
+United States,CT,Hartford,06103,100 Asylum St,(860) 555-0139
+United States,CT,Bridgeport,06604,200 Broad St,(860) 555-0140
+United States,CT,New Haven,06510,300 Chapel St,(860) 555-0141
+United States,CT,Stamford,06901,400 Atlantic St,(860) 555-0142
+United States,UT,Salt Lake City,84101,100 S Main St,(801) 555-0143
+United States,UT,Provo,84601,200 W Center St,(801) 555-0144
+United States,UT,Ogden,84401,300 25th St,(801) 555-0145
+United States,UT,St. George,84770,400 E St. George Blvd,(801) 555-0146
+United States,NE,Omaha,68102,100 Farnam St,(402) 555-0147
+United States,NE,Lincoln,68508,200 O St,(402) 555-0148
+United States,NE,Bellevue,68005,300 Mission Ave,(402) 555-0149
+United States,NE,Grand Island,68801,400 W 3rd St,(402) 555-0150
+United States,NM,Albuquerque,87102,100 4th St NW,(505) 555-0151
+United States,NM,Santa Fe,87501,200 Palace Ave,(505) 555-0152
+United States,NM,Las Cruces,88001,300 N Main St,(505) 555-0153
+United States,NM,Rio Rancho,87124,400 Southern Blvd,(505) 555-0154
+United States,KS,Wichita,67202,100 N Main St,(316) 555-0155
+United States,KS,Topeka,66603,200 Kansas Ave,(316) 555-0156
+United States,KS,Overland Park,66210,300 College Blvd,(316) 555-0157
+United States,KS,Lawrence,66044,400 Massachusetts St,(316) 555-0158
+United States,AR,Little Rock,72201,100 Capitol Ave,(501) 555-0159
+United States,AR,Fort Smith,72901,200 Garrison Ave,(501) 555-0160
+United States,AR,Fayetteville,72701,300 W Mountain St,(501) 555-0161
+United States,AR,Springdale,72764,400 Emma Ave,(501) 555-0162
+United States,MS,Jackson,39201,100 Capitol St,(601) 555-0163
+United States,MS,Gulfport,39501,200 13th St,(601) 555-0164
+United States,MS,Hattiesburg,39401,300 Main St,(601) 555-0165
+United States,MS,Biloxi,39530,400 Howard Ave,(601) 555-0166
+United States,IA,Des Moines,50309,100 Locust St,(515) 555-0167
+United States,IA,Cedar Rapids,52401,200 2nd Ave SE,(515) 555-0168
+United States,IA,Davenport,52801,300 Brady St,(515) 555-0169
+United States,IA,Sioux City,51101,400 Pierce St,(515) 555-0170
+United States,ID,Boise,83702,100 N 8th St,(208) 555-0171
+United States,ID,Nampa,83651,200 12th Ave S,(208) 555-0172
+United States,ID,Meridian,83642,300 E Fairview Ave,(208) 555-0173
+United States,ID,Idaho Falls,83201,400 Park Ave,(208) 555-0174
+United States,HI,Honolulu,96813,100 S King St,(808) 555-0175
+United States,HI,Hilo,96720,200 Kilauea Ave,(808) 555-0176
+United States,HI,Kailua,96734,300 Kuulei Rd,(808) 555-0177
+United States,AK,Anchorage,99501,100 W 4th Ave,(907) 555-0178
+United States,AK,Fairbanks,99701,200 Cushman St,(907) 555-0179
+United States,AK,Juneau,99801,300 Seward St,(907) 555-0180
+United States,NH,Manchester,03101,100 Elm St,(603) 555-0181
+United States,MT,Billings,59101,100 N 27th St,(406) 555-0182
+United States,MT,Missoula,59802,200 W Broadway,(406) 555-0183
+United States,ND,Fargo,58102,100 1st Ave N,(701) 555-0184
+United States,ND,Bismarck,58501,200 N 4th St,(701) 555-0185
+United States,SD,Sioux Falls,57104,100 N Phillips Ave,(605) 555-0186
+United States,SD,Rapid City,57701,200 Main St,(605) 555-0187
+United States,WY,Cheyenne,82001,100 Capitol Ave,(307) 555-0188
+United States,WY,Casper,82601,200 S Center St,(307) 555-0189
+United States,WV,Charleston,25301,100 Capitol St,(304) 555-0190
+United States,WV,Huntington,25701,200 4th Ave,(304) 555-0191
+United States,DE,Wilmington,19801,100 N Market St,(302) 555-0192
+United States,DE,Dover,19901,200 S State St,(302) 555-0193
+United States,RI,Providence,02903,100 Weybosset St,(401) 555-0194
+United States,RI,Warwick,02886,200 Post Rd,(401) 555-0195
+United States,VT,Burlington,05401,100 Church St,(802) 555-0196
+United States,VT,Rutland,05701,200 N Main St,(802) 555-0197
+United States,ME,Portland,04101,100 Congress St,(207) 555-0198
+United States,ME,Bangor,04401,200 Hammond St,(207) 555-0199
+United States,DC,Washington,20001,100 14th St NW,(202) 555-0200
+United States,OH,Columbus,43215,301 Alternate Ave,(614) 555-0201
+United States,OH,Cleveland,44115,302 Alternate Ave,(614) 555-0202
+United States,OH,Cincinnati,45202,303 Alternate Ave,(614) 555-0203
+United States,OH,Toledo,43604,304 Alternate Ave,(614) 555-0204
+United States,OH,Akron,44308,305 Alternate Ave,(614) 555-0205
+United States,OH,Dayton,45402,306 Alternate Ave,(614) 555-0206
+United States,CA,Los Angeles,90012,307 Alternate Ave,(213) 555-0207
+United States,CA,Los Angeles,90017,308 Alternate Ave,(213) 555-0208
+United States,CA,San Francisco,94103,309 Alternate Ave,(213) 555-0209
+United States,CA,San Diego,92101,310 Alternate Ave,(213) 555-0210
+United States,CA,San Jose,95110,311 Alternate Ave,(213) 555-0211
+United States,CA,Sacramento,95814,312 Alternate Ave,(213) 555-0212
+United States,CA,Fresno,93721,313 Alternate Ave,(213) 555-0213
+United States,CA,Long Beach,90802,314 Alternate Ave,(213) 555-0214
+United States,CA,Oakland,94612,315 Alternate Ave,(213) 555-0215
