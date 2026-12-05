@@ -90,8 +90,9 @@ def per_lead_identity(campaign_id: int, lead: dict) -> dict:
 # (sent/contacted/completed/replied/skipped/unconfirmed/failed/unreachable/
 # blocked/parse_error/submit_failed/validation_error/rate_limited/server_error/
 # timeout/no_contact_page/no_form). ``ix_leads_due`` (campaign_id, status,
-# next_due_at) indexes exactly this predicate.
-_DUE_STATUSES = ("pending", "retry")
+# next_due_at) indexes exactly this predicate. Canonical set lives in the store so
+# the plain due-queue read cannot drift from it.
+_DUE_STATUSES: tuple[str, ...] = store.DUE_STATUSES
 
 STALE_CLAIM_SECS = 900.0     # 15 min: an in_flight row older than this is orphaned
 
@@ -114,30 +115,28 @@ def claim_batch(campaign_id: int, limit: int, *, now_ts: float | None = None,
             f"SELECT * FROM leads WHERE campaign_id=? AND status IN ({_excluded()}) "
             "AND (next_due_at IS NULL OR next_due_at<=?) "
             "ORDER BY COALESCE(next_due_at,0), id LIMIT ?",
-            (campaign_id, *_DUE_STATUSES, ts, int(limit * 2 if per_domain else limit)),
+            (campaign_id, *_DUE_STATUSES, ts,
+             int(limit * 3) if (per_domain or skip_cached) else int(limit)),
         ).fetchall()
         ids: list[int] = []
         seen: dict[str, int] = {}
         for r in rows:
+            if len(ids) >= limit:
+                break
+            lid = int(r["id"])
             dom = r["domain"] or store.domain_key(r["url"])
             if skip_cached:
                 cached = store.cache_get(dom, now_ts=ts)
                 if cached and cached["verdict"] in ("dead_domain", "unreachable"):
-                    ids_to_skip = True
-                else:
-                    ids_to_skip = False
-            else:
-                ids_to_skip = False
-            if ids_to_skip:
-                ids.append(int(r["id"]))  # claim then immediately settle below
-                continue
+                    # claim it here so settle_prescreen settles it in this tick; it
+                    # is cached-dead, so it does not hold a per-domain slot.
+                    ids.append(lid)
+                    continue
             if per_domain is not None and dom:
                 if seen.get(dom, 0) >= per_domain:
                     continue
                 seen[dom] = seen.get(dom, 0) + 1
-            ids.append(int(r["id"]))
-            if len(ids) >= limit:
-                break
+            ids.append(lid)
         if not ids:
             return []
         marks = ",".join("?" * len(ids))
@@ -166,7 +165,7 @@ def settle_prescreen(leads: list[dict], *, now_ts: float | None = None) -> list[
         cached = store.cache_get(dom, now_ts=ts)
         if cached and cached["verdict"] in ("dead_domain", "unreachable"):
             _reason = "dns_fail" if cached["verdict"] == "dead_domain" else "timeout"
-            store.set_lead_status(int(lead["id"]), "skipped", reason=_reason,
+            store.set_lead_status(int(lead["id"]), "skipped", fetch=False, reason=_reason,
                                   last_result=cached["verdict"])
             store.event("http_lane_prescreen_skip",
                         f"{lead.get('url')} cached {cached['verdict']}",

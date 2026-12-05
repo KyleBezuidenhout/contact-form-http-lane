@@ -113,9 +113,29 @@ RESULT_CODES = (
     "other",             # unclassified (explicit, so nothing silently hides)
 )
 
-_TX_LOCK = threading.RLock()
-_CONN: sqlite3.Connection | None = None
+_TX_LOCK = threading.RLock()             # writers only: BEGIN IMMEDIATE .. COMMIT
+_LOCAL = threading.local()
+_CONNS: list[sqlite3.Connection] = []
+_CONNS_LOCK = threading.RLock()
+_GEN = 1                                 # bumped by close(): retires every thread's conn
+_CONN: sqlite3.Connection | None = None  # most recently opened conn (compat)
 _CONN_PATH: Path | None = None
+_COPY_GEN = 0                            # bumped by every copy edit (see copy_gen)
+
+
+def copy_gen() -> int:
+    """Monotonic counter bumped by every edit to the copy inputs.
+
+    A reader (the renderer) memoises the campaign's variations + snippets and
+    re-reads them only when this counter moves, so an operator editing a body or a
+    subject while a lane runs sees the change on the very next lead.
+    """
+    return _COPY_GEN
+
+
+def _bump_copy() -> None:
+    global _COPY_GEN
+    _COPY_GEN += 1
 
 
 # --------------------------------------------------------------------------
@@ -143,11 +163,24 @@ def data_dir() -> Path:
     return REPO_ROOT / ".panel"
 
 
+_DB_PATH_CACHE: tuple[tuple, Path] | None = None
+
+
 def db_path() -> Path:
+    """Resolved DB path, memoised on the env it derives from.
+
+    Called on every ``get()`` — twice per statement on the hot path — and the two
+    branches each rebuilt a Path from os.environ. The cache key is the env tuple,
+    so a test that repoints PANEL_DB_PATH/PANEL_DATA_DIR still resolves fresh.
+    """
+    global _DB_PATH_CACHE
+    key = (os.environ.get(DB_ENV), os.environ.get(DATA_ENV), os.environ.get("APPDATA"))
+    if _DB_PATH_CACHE is not None and _DB_PATH_CACHE[0] == key:
+        return _DB_PATH_CACHE[1]
     override = os.environ.get(DB_ENV)
-    if override:
-        return Path(override)
-    return data_dir() / "panel.db"
+    path = Path(override) if override else data_dir() / "panel.db"
+    _DB_PATH_CACHE = (key, path)
+    return path
 
 
 def imports_dir() -> Path:
@@ -324,16 +357,7 @@ def domain_key(url: str) -> str:
 # --------------------------------------------------------------------------
 # connection / migrations
 # --------------------------------------------------------------------------
-def get() -> sqlite3.Connection:
-    global _CONN, _CONN_PATH
-    path = db_path()
-    if _CONN is not None and _CONN_PATH == path:
-        return _CONN
-    if _CONN is not None:
-        try:
-            _CONN.close()
-        except sqlite3.Error:
-            pass
+def _connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=15.0)
     conn.row_factory = sqlite3.Row
@@ -341,12 +365,32 @@ def get() -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=15000")
     conn.execute("PRAGMA synchronous=NORMAL")
-    _CONN, _CONN_PATH = conn, path
+    return conn
+
+
+def get() -> sqlite3.Connection:
+    """This thread's connection, opened on first use (and again after `close()`).
+
+    One connection per thread, not one per process: under a single shared
+    connection every call — including plain reads — had to hold a global lock,
+    which pinned a whole tick to ~1k leads/s however many threads it was given.
+    WAL means a reader never blocks a writer, so only writes need serialising.
+    """
+    global _CONN, _CONN_PATH
+    path = db_path()
+    conn = getattr(_LOCAL, "conn", None)
+    if conn is not None and getattr(_LOCAL, "gen", 0) == _GEN and _LOCAL.path == path:
+        return conn
+    conn = _connect(path)
     # A fresh path (a test repointed APPDATA, or the data dir moved) has no schema.
     # Bring it up to date here so a bare `store.event(...)` on teardown cannot hit
     # "no such table" before anyone thought to call migrate().
     if not _has_schema(conn):
         _apply_migrations(conn)
+    _LOCAL.conn, _LOCAL.gen, _LOCAL.path = conn, _GEN, path
+    with _CONNS_LOCK:
+        _CONNS.append(conn)
+    _CONN, _CONN_PATH = conn, path
     return conn
 
 
@@ -357,34 +401,63 @@ def _has_schema(conn: sqlite3.Connection) -> bool:
 
 
 def close() -> None:
-    """Drop the cached connection (so tests can swap PANEL_DB_PATH)."""
-    global _CONN, _CONN_PATH
-    if _CONN is not None:
+    """Drop every thread's cached connection (so tests can swap PANEL_DB_PATH).
+
+    Threads other than the caller re-open lazily on their next call: the
+    generation counter retires their stale handle.
+    """
+    global _CONN, _CONN_PATH, _GEN, _MEMO_GEN
+    with _CONNS_LOCK:
+        _GEN += 1
+        _MEMO_GEN += 1
+        conns, _CONNS[:] = list(_CONNS), []
+    for c in conns:
         try:
-            _CONN.close()
+            c.close()
         except sqlite3.Error:
             pass
+    _LOCAL.conn = None
     _CONN, _CONN_PATH = None, None
 
 
 @contextmanager
 def tx(conn: sqlite3.Connection | None = None) -> Iterator[sqlite3.Connection]:
-    """Serialise writers: BEGIN IMMEDIATE .. COMMIT, rolled back on error."""
-    c = conn or get()
+    """Serialise writers: BEGIN IMMEDIATE .. COMMIT, rolled back on error.
+
+    Re-entrant on a thread's own connection: a nested ``with tx()`` joins the
+    outermost transaction rather than opening a second one, so a caller groups
+    many write helpers into one durable commit (one BEGIN/COMMIT per lead
+    instead of ten). `conn` forces a specific connection and always begins.
+    """
+    depth = int(getattr(_LOCAL, "depth", 0)) if conn is None else 0
+    if depth:
+        _LOCAL.depth = depth + 1
+        try:
+            yield get()
+        finally:
+            _LOCAL.depth = depth
+        return
     with _TX_LOCK:
+        c = conn or get()
         c.execute("BEGIN IMMEDIATE")
+        if conn is None:
+            _LOCAL.depth = 1
         try:
             yield c
         except BaseException:
+            if conn is None:
+                _LOCAL.depth = 0
             c.execute("ROLLBACK")
             raise
         else:
+            if conn is None:
+                _LOCAL.depth = 0
             c.execute("COMMIT")
 
 
 def q(sql: str, params: Iterable = ()) -> list[sqlite3.Row]:
-    with _TX_LOCK:
-        return list(get().execute(sql, tuple(params)))
+    """Read on the caller's own connection — no lock (WAL: readers never block)."""
+    return list(get().execute(sql, tuple(params)))
 
 
 def one(sql: str, params: Iterable = ()) -> sqlite3.Row | None:
@@ -393,11 +466,11 @@ def one(sql: str, params: Iterable = ()) -> sqlite3.Row | None:
 
 
 def execute(sql: str, params: Iterable = (), *, commit: bool = True) -> sqlite3.Cursor:
-    with _TX_LOCK:
-        cur = get().execute(sql, tuple(params))
-        if commit:
-            cur.connection.execute("COMMIT") if _in_tx() else None
-        return cur
+    """Bare statement on the caller's own connection (autocommit unless in `tx`)."""
+    cur = get().execute(sql, tuple(params))
+    if commit and not int(getattr(_LOCAL, "depth", 0)):
+        cur.connection.execute("COMMIT")
+    return cur
 
 
 def _in_tx() -> bool:
@@ -977,6 +1050,8 @@ def update_campaign(campaign_id: int, **fields: Any) -> dict | None:
     sets = ",".join(f"{k}=?" for k in payload)
     with tx() as c:
         c.execute(f"UPDATE campaigns SET {sets} WHERE id=?", list(payload.values()) + [campaign_id])
+    if "split_even" in payload:              # changes how variations are weighted
+        _bump_copy()
     return get_campaign(campaign_id)
 
 
@@ -1103,6 +1178,7 @@ def add_variation(step_id: int, *, label: str | None = None, weight: int = 1,
              1 if enabled else 0),
         )
         vid = int(cur.lastrowid)
+    _bump_copy()
     return get_variation(vid)
 
 
@@ -1127,12 +1203,14 @@ def update_variation(variation_id: int, **fields: Any) -> dict | None:
     with tx() as c:
         c.execute(f"UPDATE variations SET {sets} WHERE id=?",
                   list(payload.values()) + [variation_id])
+    _bump_copy()
     return get_variation(variation_id)
 
 
 def delete_variation(variation_id: int) -> bool:
     with tx() as c:
         cur = c.execute("DELETE FROM variations WHERE id=?", (variation_id,))
+    _bump_copy()
     return bool(cur.rowcount)
 
 
@@ -1309,6 +1387,7 @@ def set_snippet(name: str, body: str, *, campaign_id: int | None = None) -> dict
             "ON CONFLICT(campaign_id, name) DO UPDATE SET body=excluded.body",
             (campaign_id, name, body),
         )
+    _bump_copy()
     r = one("SELECT * FROM snippets WHERE name=? AND campaign_id IS ?", (name, campaign_id))
     return dict(r) if r else {}
 
@@ -1323,6 +1402,7 @@ def delete_snippet(name: str, *, campaign_id: int | None = None) -> bool:
     with tx() as c:
         cur = c.execute("DELETE FROM snippets WHERE name=? AND campaign_id IS ?",
                         (name, campaign_id))
+    _bump_copy()
     return bool(cur.rowcount)
 
 
@@ -1449,8 +1529,37 @@ def delete_leads_bulk(campaign_id: int, lead_ids: list[int]) -> tuple[int, list[
     return deleted, missing, queued
 
 
+_LEAD_DATA_MEMO = threading.local()
+_MEMO_GEN = 0   # bumped by close(): every thread's memo retires, like the conns
+
+
+def _lead_data_memo() -> dict:
+    m = getattr(_LEAD_DATA_MEMO, "memo", None)
+    if m is None or getattr(_LEAD_DATA_MEMO, "gen", -1) != _MEMO_GEN:
+        m = _LEAD_DATA_MEMO.memo = {}
+        _LEAD_DATA_MEMO.gen = _MEMO_GEN
+    return m
+
+
 def lead_data(lead_id: int) -> dict[str, str]:
-    return {r["key"]: r["value"] for r in q("SELECT key, value FROM lead_data WHERE lead_id=?", (lead_id,))}
+    """Per-lead custom fields, memoised per thread.
+
+    One lead is rendered and its extra columns projected back to back, and its
+    row does not change mid-send, so re-reading it is pure store traffic
+    (11 us of SQLite per call, 3 calls per lead on the send path).
+    :func:`set_lead_data` invalidates. Returns a copy, so a caller may mutate it.
+    """
+    lid = int(lead_id)
+    memo = _lead_data_memo()
+    hit = memo.get(lid)
+    if hit is not None:
+        return dict(hit)
+    data = {r["key"]: r["value"]
+            for r in q("SELECT key, value FROM lead_data WHERE lead_id=?", (lid,))}
+    if len(memo) > 256:
+        memo.clear()
+    memo[lid] = data
+    return dict(data)
 
 
 def set_lead_data(lead_id: int, key: str, value: str) -> None:
@@ -1460,6 +1569,7 @@ def set_lead_data(lead_id: int, key: str, value: str) -> None:
     with tx() as c:
         c.execute("INSERT OR REPLACE INTO lead_data(lead_id, key, value) VALUES (?,?,?)",
                   (int(lead_id), str(key), str(value if value is not None else "")))
+    _lead_data_memo().pop(int(lead_id), None)
 
 
 def find_lead(campaign_id: int, *, url: str | None = None, hash_: str | None = None,
@@ -1481,12 +1591,20 @@ def find_lead(campaign_id: int, *, url: str | None = None, hash_: str | None = N
     return None
 
 
+# The statuses a due-queue read may pick up: a fresh lead, or one handed back to
+# 'retry' by crash recovery / backoff. Every other status is terminal for the
+# current step. The HTTP lane's claim_batch and this read must agree, or a
+# reclaimed lead is invisible to whichever path did not produce it.
+DUE_STATUSES = ("pending", "retry")
+
+
 def due_leads(campaign_id: int, *, limit: int, now_ts: float | None = None) -> list[dict]:
     ts = now_ts if now_ts is not None else now()
+    marks = ",".join("?" * len(DUE_STATUSES))
     return [dict(r) for r in q(
-        "SELECT * FROM leads WHERE campaign_id=? AND status='pending' "
+        f"SELECT * FROM leads WHERE campaign_id=? AND status IN ({marks}) "
         "AND (next_due_at IS NULL OR next_due_at<=?) ORDER BY COALESCE(next_due_at, 0), id LIMIT ?",
-        (campaign_id, ts, int(limit)))]
+        (campaign_id, *DUE_STATUSES, ts, int(limit)))]
 
 
 def queued_count(campaign_id: int) -> int:
@@ -1498,7 +1616,11 @@ def set_lead_status(lead_id: int, status: str, *, current_step: int | None = Non
                     next_due_at: float | None = None, bump_attempts: bool = False,
                     last_send_at: float | None = None, note: str = "",
                     reason: str | None = None, claimed_at: float | None = None,
-                    last_result: str | None = None, clear_due: bool = False) -> dict | None:
+                    last_result: str | None = None, clear_due: bool = False,
+                    fetch: bool = True) -> dict | None:
+    """Update a lead's status. ``fetch=False`` skips the trailing re-read — every
+    hot-path caller ignores the returned row, and that SELECT was half the store
+    traffic per lead."""
     if status not in LEAD_STATUSES:
         raise ValueError(f"bad lead status {status!r}")
     sets = ["status=?"]
@@ -1533,7 +1655,7 @@ def set_lead_status(lead_id: int, status: str, *, current_step: int | None = Non
         vals.append(str(note))
     with tx() as c:
         c.execute(f"UPDATE leads SET {','.join(sets)} WHERE id=?", vals + [lead_id])
-    return get_lead(lead_id)
+    return get_lead(lead_id) if fetch else None
 
 
 def lead_counters(campaign_id: int) -> dict[str, int]:

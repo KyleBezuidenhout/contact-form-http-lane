@@ -27,6 +27,7 @@ import csv
 import io
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -405,28 +406,57 @@ def _split_variations(campaign: dict) -> list[dict]:
     `split_even` (default) ignores stored weights so every enabled variation gets
     an equal share; turning it off uses the per-variation weights.
     """
-    cid = int(campaign["id"])
-    slot = store.first_step(cid)
-    if not slot:
-        return []
-    vars_ = store.list_variations(int(slot["id"]), enabled_only=True)
-    if campaign.get("split_even", 1):
-        vars_ = [{**v, "weight": 1} for v in vars_]
-    return vars_
+    return _copy_inputs(int(campaign["id"]), bool(campaign.get("split_even", 1)))[0]
+
+
+def _snippets_for(campaign_id: int) -> dict[str, str]:
+    """``{name: body}`` for the campaign's snippets (project-wide ones included)."""
+    return _copy_inputs(int(campaign_id), True)[1]
+
+
+_COPY_CACHE: dict[tuple[int, bool], tuple[int, list[dict], dict[str, str]]] = {}
+_COPY_LOCK = threading.RLock()
+_COPY_CACHE_MAX = 64
+
+
+def _copy_inputs(campaign_id: int, split_even: bool
+                 ) -> tuple[list[dict], dict[str, str]]:
+    """The rendered inputs for a campaign - memoised until the copy changes.
+
+    ``render_one`` used to run four SELECTs per lead, three of which returned rows
+    that only change when an operator edits the copy. Keyed on both the campaign's
+    copy generation (so an edit lands on the next lead) and the split mode.
+    """
+    key = (campaign_id, split_even)
+    gen = store.copy_gen()
+    with _COPY_LOCK:
+        hit = _COPY_CACHE.get(key)
+        if hit is not None and hit[0] == gen:
+            return hit[1], hit[2]
+        slot = store.first_step(campaign_id)
+        if not slot:
+            vars_: list[dict] = []
+        else:
+            vars_ = store.list_variations(int(slot["id"]), enabled_only=True)
+            if split_even:
+                vars_ = [{**v, "weight": 1} for v in vars_]
+        snippets = {s["name"]: s["body"]
+                    for s in store.list_snippets(campaign_id) if s.get("name")}
+        if len(_COPY_CACHE) >= _COPY_CACHE_MAX:
+            _COPY_CACHE.clear()
+        _COPY_CACHE[key] = (gen, vars_, snippets)
+        return vars_, snippets
 
 
 def has_copy(campaign_id: int) -> bool:
     """True when at least one enabled variation has non-blank copy."""
-    slot = store.first_step(campaign_id)
-    if not slot:
-        return False
     return any(str(v.get("body_tpl") or "").strip()
-               for v in store.list_variations(int(slot["id"]), enabled_only=True))
+               for v in _copy_inputs(int(campaign_id), True)[0])
 
 
 def render_one(campaign: dict, lead: dict, *, variation: dict | None = None) -> render.Rendered:
     variations = _split_variations(campaign)
-    snippets = {s["name"]: s["body"] for s in store.list_snippets(int(campaign["id"]))}
+    snippets = _snippets_for(int(campaign["id"]))
     data = store.lead_data(int(lead["id"]))
     return render.render(
         lead=lead, data=data, variations=variations,

@@ -285,26 +285,20 @@ def _state_matches(row_state: str, pin: str) -> bool:
 # Constraint-aware row selection
 # ---------------------------------------------------------------------------
 
-def _row_pick(campaign_key: str, url: str, *,
-              country: str | None = None, state: str | None = None,
-              city: str | None = None, zip_code: str | None = None,
-              street: str | None = None) -> tuple[str, str, str, str, str, str]:
-    """One address row satisfying every satisfiable geographic pin.
+@lru_cache(maxsize=512)
+def _candidate_rows(c: str, s: str, ci: str, z: str, st: str) -> tuple[tuple[str, ...], ...]:
+    """The address rows satisfying the pin set, narrowed by staged filtering.
 
-    All pins are applied together first; when the combination is empty the
-    narrowest pin is dropped (zip, then city, then state, then country) until
-    something matches. A dropped pin still wins for *its own* field at assembly
-    time - the operator's text ships even when the pool has no matching row.
+    Keyed on the pins alone - never on the lead - so the scan is paid once per
+    (campaign, pin set) instead of once per lead (it used to run four full passes
+    on every lead). All pins are applied together first; when the combination is
+    empty the narrowest pin is dropped (zip, then city, then state, then country)
+    until something matches. A dropped pin still wins for *its own* field at
+    assembly time - the operator's text ships even when the pool has no such row.
     """
     pool = _addresses()
     if not pool:
-        return ("", "", "", "", "", "")
-
-    c = _country_key(country or DEFAULT_COUNTRY) or _country_key(DEFAULT_COUNTRY)
-    s = (state or "").strip().lower()
-    ci = (city or "").strip().lower()
-    z = (zip_code or "").strip().lower()
-    st = (street or "").strip().lower()
+        return ()
 
     def filt(rows, use_c, use_s, use_ci, use_z):
         out = []
@@ -326,8 +320,9 @@ def _row_pick(campaign_key: str, url: str, *,
         srows = [r for r in rows if st in r[4].strip().lower()]
         return srows or rows  # a street pin never empties the pool
 
-    rows = []
-    # (country, state, city, zip) filter stages - narrowing -> broad
+    # (country, state, city, zip) filter stages - narrowing -> broad. An unset pin
+    # is switched off rather than filtered on: matching an empty string matches
+    # nothing, which used to void the first three stages and burn three extra scans.
     for use_c, use_s, use_ci, use_z in (
         (True, True, True, True),
         (True, True, True, False),
@@ -335,11 +330,27 @@ def _row_pick(campaign_key: str, url: str, *,
         (True, False, False, False),
         (False, False, False, False),
     ):
-        rows = with_street(filt(pool, use_c, use_s, use_ci, use_z))
+        rows = with_street(filt(pool, use_c and bool(c), use_s and bool(s),
+                                use_ci and bool(ci), use_z and bool(z)))
         if rows:
-            break
+            return tuple(rows)
+    return tuple(pool)
+
+
+def _row_pick(campaign_key: str, url: str, *,
+              country: str | None = None, state: str | None = None,
+              city: str | None = None, zip_code: str | None = None,
+              street: str | None = None) -> tuple[str, str, str, str, str, str]:
+    """One address row satisfying every satisfiable geographic pin."""
+    c = _country_key(country or DEFAULT_COUNTRY) or _country_key(DEFAULT_COUNTRY)
+    s = (state or "").strip().lower()
+    ci = (city or "").strip().lower()
+    z = (zip_code or "").strip().lower()
+    st = (street or "").strip().lower()
+
+    rows = _candidate_rows(c, s, ci, z, st)
     if not rows:
-        rows = list(pool)
+        return ("", "", "", "", "", "")
     seed = _seed(campaign_key, url, extra=f"{c}|{s}|{ci}|{z}")
     return rows[seed % len(rows)]
 
