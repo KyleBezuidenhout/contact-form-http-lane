@@ -339,9 +339,9 @@ def main(argv=None) -> None:
     p.add_argument("--pool", default=None, help="proxy pool slug (optional = send direct)")
     p.add_argument("--tz", default="UTC")
     p.add_argument("--max-attempts", type=int, default=3, dest="max_attempts")
-    p.add_argument("--subject", default=None, help="subject line (spintax + %token%)")
+    p.add_argument("--subject", default=None, help="subject line (spintax + %%token%%)")
     p.add_argument("--subject-file", default=None, dest="subject_file")
-    p.add_argument("--body", default=None, help="body copy (spintax + %token%)")
+    p.add_argument("--body", default=None, help="body copy (spintax + %%token%%)")
     p.add_argument("--body-file", default=None, dest="body_file")
     p.set_defaults(func=cmd_create)
 
@@ -364,9 +364,9 @@ def main(argv=None) -> None:
 
     p = sub.add_parser("copy", help="set the campaign subject/body copy")
     p.add_argument("--campaign", required=True)
-    p.add_argument("--subject", default=None, help="subject line (spintax + %token%)")
+    p.add_argument("--subject", default=None, help="subject line (spintax + %%token%%)")
     p.add_argument("--subject-file", default=None, dest="subject_file")
-    p.add_argument("--body", default=None, help="body copy (spintax + %token%)")
+    p.add_argument("--body", default=None, help="body copy (spintax + %%token%%)")
     p.add_argument("--body-file", default=None, dest="body_file")
     p.add_argument("--append", action="store_true",
                    help="add another variation (A/B arm) instead of overwriting")
